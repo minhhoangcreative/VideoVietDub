@@ -29,7 +29,7 @@ def test_alias_keeps_the_old_name():
 
 def test_idle_state_is_ready(bar):
     bar.show_progress(Progress("", "Sẵn sàng", detail="Dán liên kết video"), "idle")
-    assert bar.status_label.text() == "Sẵn sàng" and bar.detail_label.text() == "Dán liên kết video"
+    assert bar.status_label.text() == "Sẵn sàng" and bar.detail_label.full_text() == "Dán liên kết video"
     assert bar.state_icon.pixmap().isNull() is False
     assert bar.progress.isHidden() and bar.cancel_button.isHidden()
 
@@ -43,7 +43,7 @@ def test_running_without_ratio_is_indeterminate(bar):
 def test_running_with_ratio_shows_percentage(bar):
     bar.show_progress(Progress("translate", "Đang dịch", 0.42, "7/16 đoạn"), "running")
     assert bar.progress.maximum() == 100 and bar.progress.value() == 42
-    assert bar.percent_label.text() == "42%" and bar.detail_label.text() == "7/16 đoạn"
+    assert bar.percent_label.text() == "42%" and bar.detail_label.full_text() == "7/16 đoạn"
     assert bar.state_icon.pixmap().isNull() is False
 
 
@@ -51,7 +51,7 @@ def test_done_and_error_states(bar):
     bar.show_progress(Progress("export", "Đã xuất", 1), "done")
     assert bar.percent_label.text() == "100%" and bar.progress.isVisible()
     bar.show_progress(Progress("voice", "Thao tác bị gián đoạn", detail="xem thông báo"), "error")
-    assert bar.status_label.text() == "Thao tác bị gián đoạn" and bar.detail_label.text() == "xem thông báo"
+    assert bar.status_label.text() == "Thao tác bị gián đoạn" and bar.detail_label.full_text() == "xem thông báo"
 
 
 def test_cancel_button_follows_state(bar, qtbot):
@@ -75,7 +75,7 @@ def test_next_and_previous_buttons_follow_the_page(bar, qtbot):
     assert bar.next_button.isHidden() and bar.prev_button.isVisible()
     with qtbot.waitSignal(bar.navigate) as blocker:
         bar.prev_button.click()
-    assert blocker.args == [StepId.VOICE]
+    assert blocker.args == [StepId.REVIEW]
 
 
 def test_navigation_is_blocked_while_busy(bar):

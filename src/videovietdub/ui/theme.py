@@ -84,11 +84,11 @@ RADIUS_CONTROL = 10
 RADIUS_CARD = 14
 RADIUS_NAV = 12
 RADIUS_LOGO = 12
-HEADER_HEIGHT = 84
-SIDEBAR_WIDTH = 300
-STATUS_HEIGHT = 68
+HEADER_HEIGHT = 54
+SIDEBAR_WIDTH = 278
+STATUS_HEIGHT = 58
 WINDOW_SIZE = (1280, 820)
-MINIMUM_SIZE = (1050, 680)
+MINIMUM_SIZE = (760, 440)
 
 
 def px(widget, size):
@@ -162,8 +162,16 @@ QPushButton[kind="compact"] {{ min-height: {COMPACT_HEIGHT}px; padding: 0 12px; 
 QLineEdit, QComboBox, QPlainTextEdit, QSpinBox, QDoubleSpinBox {{ min-height: {CONTROL_HEIGHT}px;
               background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CONTROL}px; padding: 0 14px;
               color: {HEADING}; selection-background-color: {PRIMARY_LIGHT}; selection-color: {HEADING}; }}
-QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QSpinBox:focus {{ border-color: {PRIMARY}; }}
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ background: {DISABLED}; color: {MUTED}; }}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus {{ border-color: {PRIMARY}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
+QDoubleSpinBox:disabled {{ background: {DISABLED}; color: {MUTED}; }}
+QDoubleSpinBox#SpeedInput {{ min-height: 30px; padding: 0 8px; }}
+QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {RAIL}; }}
+QSlider::sub-page:horizontal {{ border-radius: 2px; background: {PRIMARY}; }}
+QSlider::handle:horizontal {{ background: {PRIMARY}; border: 1px solid {SURFACE}; border-radius: 7px;
+                                width: 14px; margin: -5px 0; }}
+QSlider::handle:horizontal:disabled {{ background: {MUTED}; }}
 QLineEdit {{ padding-left: 40px; }}
 QLineEdit[leadingIcon="false"] {{ padding-left: 14px; }}
 QComboBox::drop-down {{ border: none; width: {CONTROL_HEIGHT}px; }}

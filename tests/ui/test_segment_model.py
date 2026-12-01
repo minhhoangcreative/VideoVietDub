@@ -32,7 +32,7 @@ def test_segment_model_lists_project(qtbot, sample_project):
     assert model.data(model.index(1, 0)) == "00:01.0"
     assert model.data(model.index(1, 1)) == PENDING_TEXT
     assert model.data(model.index(1, 1), Qt.ForegroundRole) == QColor("#876015")
-    assert model.headerData(1, Qt.Horizontal) == "Bản dịch tiếng Việt"
+    assert model.headerData(1, Qt.Horizontal) == "Tiếng Việt"
     assert model.headerData(1, Qt.Vertical) is None
     assert model.data(model.index(5, 0)) is None
 

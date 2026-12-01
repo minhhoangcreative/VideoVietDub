@@ -29,7 +29,7 @@ def is_pending(part):
 
 
 class SegmentTableModel(QAbstractTableModel):
-    HEADERS = ("Bắt đầu", "Bản dịch tiếng Việt")
+    HEADERS = ("Bắt đầu", "Tiếng Việt")
     column_changed = Signal(int)
 
     def __init__(self, parent=None):
@@ -144,7 +144,7 @@ class RecentProjectsModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(self.HEADERS)
 
     def data(self, index, role=Qt.DisplayRole):
-        if not index.isValid() or role != Qt.DisplayRole:
+        if not index.isValid() or role not in (Qt.DisplayRole, Qt.ToolTipRole):
             return None
         project: Project = self.projects[index.row()]
         return project.title if index.column() == 0 else project.language or "—"

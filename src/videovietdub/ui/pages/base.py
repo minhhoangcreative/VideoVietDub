@@ -17,7 +17,7 @@ __all__ = ["StepPage", "make_combo", "make_table", "make_textbox", "text_width"]
 class StepPage(QScrollArea):
     navigate = Signal(str)
 
-    def __init__(self, step_id, icon_name=None, subtitle="", parent=None):
+    def __init__(self, step_id, icon_name=None, subtitle="", parent=None, *, show_header=True):
         super().__init__(parent)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -32,20 +32,23 @@ class StepPage(QScrollArea):
         palette.setColor(body.backgroundRole(), QColor(theme.APP_BG))
         body.setPalette(palette)
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(theme.SPACING["xxl"], theme.SPACING["lg"], theme.SPACING["xxl"], theme.SPACING["lg"])
+        layout.setContentsMargins(theme.SPACING["md"], theme.SPACING["sm"], theme.SPACING["md"], theme.SPACING["sm"])
         layout.setSpacing(0)
         self.card = QFrame()
         self.card.setObjectName("Card")
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(
-            theme.SPACING["xl"], theme.SPACING["xl"], theme.SPACING["xl"], theme.SPACING["xl"]
+            theme.SPACING["md"], theme.SPACING["sm"], theme.SPACING["md"], theme.SPACING["md"]
         )
         card_layout.setSpacing(0)
         self.header_row, self.heading, self.subtitle = widgets.card_header(self.icon_name, self.title, subtitle)
-        card_layout.addWidget(self.header_row)
-        card_layout.addSpacing(20)
-        card_layout.addWidget(widgets.divider())
-        card_layout.addSpacing(20)
+        if show_header:
+            card_layout.addWidget(self.header_row)
+            card_layout.addSpacing(theme.SPACING["sm"])
+            card_layout.addWidget(widgets.divider())
+            card_layout.addSpacing(theme.SPACING["sm"])
+        else:
+            self.header_row.hide()
         self.content_layout = QVBoxLayout()
         self.content_layout.setSpacing(theme.SPACING["lg"])
         card_layout.addLayout(self.content_layout, 1)

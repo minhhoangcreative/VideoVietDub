@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QVBoxLayout
 
 from videovietdub.core import Project
 from videovietdub.ui import theme, widgets
@@ -29,7 +29,10 @@ class OpenProjectDialog(QDialog):
         layout.addWidget(widgets.divider())
         self.table = make_table()
         self.table.setModel(RecentProjectsModel(self.projects, self))
-        self.table.horizontalHeader().setStretchLastSection(True)
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table.doubleClicked.connect(lambda _index: self.accept())
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
@@ -42,7 +45,8 @@ class OpenProjectDialog(QDialog):
         buttons.addWidget(cancel)
         buttons.addWidget(self.open_button)
         layout.addLayout(buttons)
-        self.resize(760, 460)
+        available = self.screen().availableGeometry()
+        self.resize(min(840, available.width() - 32), min(460, available.height() - 48))
         if self.projects:
             self.table.selectRow(0)
             self.table.setFocus()

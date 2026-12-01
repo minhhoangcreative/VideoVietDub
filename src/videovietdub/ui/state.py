@@ -21,12 +21,24 @@ STAGES = (
     (StepId.SOURCE, "Nguồn video"),
     (StepId.TRANSCRIBE, "Chép lời"),
     (StepId.TRANSLATE, "Dịch"),
-    (StepId.REVIEW, "Duyệt bản dịch"),
+    (StepId.REVIEW, "Duyệt và tạo giọng"),
     (StepId.VOICE, "Tạo giọng"),
     (StepId.EXPORT, "Xuất tệp"),
 )
 STAGE_ORDER = tuple(key for key, _ in STAGES)
 STAGE_LABELS = dict(STAGES)
+NAV_ORDER = tuple(key for key in STAGE_ORDER if key != StepId.VOICE)
+
+
+def navigation_step(step):
+    return StepId.REVIEW if step == StepId.VOICE else step
+
+
+def review_badge(review, voice):
+    for state in (StepState.ERROR, StepState.RUNNING, StepState.WAITING):
+        if state in (review, voice):
+            return state
+    return StepState.DONE if review == voice == StepState.DONE else StepState.IDLE
 
 
 class StepState:

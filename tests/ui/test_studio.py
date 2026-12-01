@@ -89,7 +89,6 @@ def test_pages_follow_stage_order_with_prev_next(studio):
         StepId.TRANSCRIBE,
         StepId.TRANSLATE,
         StepId.REVIEW,
-        StepId.VOICE,
         StepId.EXPORT,
     )
     assert studio.window.current_page().step_id == StepId.SOURCE
@@ -101,12 +100,35 @@ def test_pages_follow_stage_order_with_prev_next(studio):
     assert studio.window.sidebar.current == StepId.TRANSCRIBE
     nav.prev_button.click()
     assert studio.window.current_page().step_id == StepId.SOURCE
-    studio.window.sidebar.items[StepId.VOICE].clicked.emit(StepId.VOICE)
-    assert studio.window.current_page().step_id == StepId.VOICE
+    studio.window.sidebar.items[StepId.REVIEW].clicked.emit(StepId.REVIEW)
+    assert studio.window.current_page().step_id == StepId.REVIEW
+    assert studio.window.page(StepId.VOICE) is studio.review
     assert nav.next_button.text() == "Xuất tệp"
     nav.next_button.click()
     assert studio.window.current_page().step_id == StepId.EXPORT
     assert not nav.next_button.isVisible()  # the last step has no next action
+
+
+def test_sidebar_toggle_keeps_the_current_page(studio, qtbot):
+    window = studio.window
+    before = window.stack.width()
+    current = window.current_page()
+    window.header.sidebar_button.click()
+    qtbot.waitUntil(lambda: window.stack.width() > before)
+    assert window.sidebar.isHidden()
+    assert window.header.sidebar_button.isVisible() and window.current_page() is current
+    window.header.sidebar_button.click()
+    assert window.sidebar.isVisible()
+
+
+def test_source_controls_fit_with_sidebar_at_narrow_width(studio, qtbot):
+    window = studio.window
+    window.resize(890, 465)
+    qtbot.waitUntil(lambda: studio.source.widget().width() <= studio.source.viewport().width())
+    assert window.sidebar.isVisible()
+    for control in (studio.source.start_button, studio.source.local_button):
+        bottom_right = control.mapTo(studio.source.widget(), control.rect().bottomRight())
+        assert studio.source.widget().rect().contains(bottom_right)
 
 
 def test_sidebar_shows_step_states(studio):
@@ -119,7 +141,7 @@ def test_sidebar_shows_step_states(studio):
     studio.show_progress(Progress("export", "x", 1), "done")
     assert items[StepId.EXPORT].state == StepState.DONE
     studio.show_progress(Progress("voice", "x"), "error")
-    assert items[StepId.VOICE].state == StepState.ERROR
+    assert items[StepId.REVIEW].state == StepState.ERROR
     assert studio.window.activity.status_label.text() == "x"
 
 
@@ -192,7 +214,7 @@ def test_selecting_a_row_shows_the_segment(studio, ready_project, monkeypatch):
     qtbot_wait = studio.review
     assert qtbot_wait.editor_text() == "Tạm biệt."
     assert studio.review.pause_label.text() == "Khoảng lặng sau: 00:00.0"
-    assert studio.voice_page.selected_label.text().startswith("Đoạn 00:02.0 → 00:03.0  ·  Tạm biệt.")
+    assert studio.review.part_label.text() == "00:02.0 → 00:03.0"
 
 
 def test_typing_updates_the_model_and_autosaves(studio, ready_project, monkeypatch, qtbot):
@@ -214,21 +236,21 @@ def test_skip_marks_the_row_and_clears_the_editor(studio, ready_project, monkeyp
     assert ready_project.segments[0].vietnamese == ""
     assert studio.review.model.data(studio.review.model.index(0, 1)) == "Đã bỏ qua"
     assert studio.review.editor_text() == ""
-    assert studio.review.part_speed_box.currentText() == "Theo dự án"
+    assert studio.review.part_speed.input.value() == 1 and "Tự động" in studio.review.speed_hint.text()
 
 
 def test_speed_changes_persist(studio, ready_project, monkeypatch, qtbot):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     studio.analyzed((ready_project, "", []))
-    studio.review.part_speed_box.setCurrentText("1,5×")
+    studio.review.part_speed.slider.setValue(150)
     assert ready_project.segments[0].speech_speed == 1.5
     studio.review.table.selectRow(1)
-    assert studio.review.part_speed_box.currentText() == "Theo dự án"
+    assert studio.review.part_speed.input.value() == 1 and "Tự động" in studio.review.speed_hint.text()
     studio.review.table.selectRow(0)
-    assert studio.review.part_speed_box.currentText() == "1,5×"
-    studio.review.part_speed_box.setCurrentText("Theo dự án")
+    assert studio.review.part_speed.input.value() == 1.5
+    studio.review.auto_speed_button.click()
     assert ready_project.segments[0].speech_speed is None
-    studio.review.project_speed_box.setCurrentText("1,25×")
+    studio.review.project_speed.input.setValue(1.25)
     assert ready_project.speech_speed == 1.25
     qtbot.waitUntil(lambda: studio.review.save_label.text() == "Đã lưu trên máy", timeout=2000)
     saved = json.loads((ready_project.folder / "project.json").read_text(encoding="utf-8"))
@@ -251,24 +273,24 @@ def test_edit_on_untranslated_line_shows_review_once_complete(studio, pending_pr
 
 def test_voice_catalog_and_filters(studio):
     assert studio.provider_key == "edge" and studio.voice == "Hoài Mỹ"
-    assert [studio.voice_page.voice_box.itemText(i) for i in range(studio.voice_page.voice_box.count())] == [
+    assert [studio.voice_controls.voice_box.itemText(i) for i in range(studio.voice_controls.voice_box.count())] == [
         "Hoài Mỹ",
         "Nam Minh",
     ]
-    assert studio.voice_page.gender_box.currentText() == "Tất cả"
-    studio.voice_page.gender_box.setCurrentText("Nữ")
+    assert studio.voice_controls.gender_box.currentText() == "Tất cả"
+    studio.voice_controls.gender_box.setCurrentText("Nữ")
     assert studio.voice == "Hoài Mỹ"
-    studio.voice_page.gender_box.setCurrentText("Nam")
+    studio.voice_controls.gender_box.setCurrentText("Nam")
     assert studio.voice == "Nam Minh"
-    studio.voice_page.provider_box.setCurrentText("Piper TTS")
+    studio.voice_controls.provider_box.setCurrentText("Piper TTS")
     assert studio.provider_key == "piper" and studio.voice == "Piper (trên máy)"
-    assert studio.voice_page.gender_box.count() == 0 and not studio.voice_page.gender_box.isEnabled()
+    assert studio.voice_controls.gender_box.count() == 0 and not studio.voice_controls.gender_box.isEnabled()
 
 
 def test_change_voice_saves_preference_and_project(studio, ready_project, monkeypatch):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     studio.analyzed((ready_project, "", []))
-    studio.voice_page.voice_box.setCurrentText("Nam Minh")
+    studio.voice_controls.voice_box.setCurrentText("Nam Minh")
     assert ready_project.voice == "Nam Minh" and ready_project.tts_provider == "edge"
     assert json.loads((data_dir() / "voice-settings.json").read_text(encoding="utf-8")) == {
         "provider": "edge",
@@ -310,17 +332,28 @@ def test_sample_and_part_previews_play_audio(studio, ready_project, monkeypatch,
         return output
 
     import videovietdub.core as core
+    from videovietdub.core import timeline
 
     monkeypatch.setattr(core, "preview_voice", preview_voice)
+    monkeypatch.setattr(
+        timeline,
+        "preview_segment",
+        lambda project, index, part, progress, cancel, *, timing: (
+            preview_voice(project, part, progress, cancel),
+            VoiceTiming(index, 1.4, 1.0, 1.5),
+        ),
+    )
     studio.analyzed((ready_project, "", []))
-    studio.voice_page.sample_button.click()
+    studio.voice_controls.sample_button.click()
     settled(qtbot, studio)
     assert calls == ["Xin chào, đây là bản nghe thử giọng lồng tiếng Việt."]
     assert studio.played[-1].name == "preview-vi.wav"
-    studio.voice_page.part_voice_button.click()
+    studio.voice_controls.part_voice_button.click()
     settled(qtbot, studio)
     assert calls[-1] == "Xin chào."
-    studio.voice_page.regenerate_button.click()
+    assert studio.review.part_speed.slider.value() == 150
+    assert ready_project.segments[0].speech_speed is None
+    studio.voice_controls.regenerate_button.click()
     settled(qtbot, studio)
     assert len(calls) == 3 and ready_project.segments[0].tts_revisions
     assert studio.window.activity.status_label.text() == "Đã tạo lại giọng cho đoạn đã chọn"
@@ -489,7 +522,8 @@ def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, q
     dialog.jump()
     assert studio.window.current_page().step_id == StepId.REVIEW
     assert studio.selected == 1 and studio.review.editor_text() == "Bạn khỏe không?"
-    assert studio.review.part_speed_box.currentText() == "Theo dự án"  # the report's 2× is a projection, not a setting
+    assert studio.review.part_speed.input.value() == 2.0
+    assert ready_project.segments[1].speech_speed is None and "Chưa khớp" in studio.review.speed_hint.text()
     assert studio.close_timing_report() and studio.timing_report is None
     assert not dialog.isVisible()
     assert not studio.close_timing_report()
@@ -511,7 +545,7 @@ def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeyp
     studio.analyzed((ready_project, "", []))
     target = tmp_path / "out" / "Video - Tieng Viet - abc123"
 
-    def fake_export(project, folder, progress, cancel):
+    def fake_export(project, folder, progress, cancel, *, on_timing=None):
         target.mkdir(parents=True)
         (target / "Tieng Viet.mp3").write_bytes(b"0")
         (target / "Tieng Viet.mp4").write_bytes(b"0")
@@ -644,13 +678,13 @@ def test_sidebar_completion_follows_project_data(studio, ready_project, tmp_path
     assert items[StepId.TRANSLATE].state == StepState.DONE
     # Translations exist but were never confirmed: the review step is not complete.
     assert items[StepId.REVIEW].state == StepState.WAITING
-    assert items[StepId.VOICE].state == StepState.IDLE and items[StepId.EXPORT].state == StepState.IDLE
+    assert StepId.VOICE not in items and items[StepId.EXPORT].state == StepState.IDLE
     assert items[StepId.SOURCE].state == StepState.DONE and items[StepId.REVIEW].active
 
     # Confirming the export marks the review as complete; a valid output marks the export as complete.
     target = tmp_path / "out" / "Video - Tieng Viet - abc"
 
-    def fake_export(project, folder, progress, cancel):
+    def fake_export(project, folder, progress, cancel, *, on_timing=None):
         target.mkdir(parents=True)
         (target / "Tieng Viet.mp3").write_bytes(b"0")
         (target / "Tieng Viet.mp4").write_bytes(b"0")
@@ -660,12 +694,11 @@ def test_sidebar_completion_follows_project_data(studio, ready_project, tmp_path
     studio.export_page.export_button.click()
     settled(qtbot, studio)
     assert items[StepId.REVIEW].state == StepState.DONE
-    assert items[StepId.VOICE].state == StepState.DONE
     assert items[StepId.EXPORT].state == StepState.DONE
 
     # Editing after the confirmation reopens the review and the voice step.
     studio.review.editor.setPlainText("Sửa sau khi xuất")
-    assert items[StepId.REVIEW].state != StepState.DONE and items[StepId.VOICE].state != StepState.DONE
+    assert items[StepId.REVIEW].state != StepState.DONE
 
 
 def test_timing_check_alone_does_not_complete_review(studio, ready_project, monkeypatch, qtbot):
@@ -677,7 +710,7 @@ def test_timing_check_alone_does_not_complete_review(studio, ready_project, monk
     settled(qtbot, studio)
     items = studio.window.sidebar.items
     assert items[StepId.REVIEW].state != StepState.DONE
-    assert items[StepId.VOICE].state == StepState.DONE  # every clip was generated
+    assert studio.clips_ready  # every clip was generated
 
 
 def test_rename_project(studio, ready_project, monkeypatch, qtbot):

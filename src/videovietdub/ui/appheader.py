@@ -6,8 +6,6 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
 from videovietdub.ui import branding, theme, widgets
 
-SUBTITLE = "Lồng tiếng Việt cho video từ nhiều nền tảng"
-
 
 class AppHeader(QFrame):
     def __init__(self, parent=None):
@@ -15,29 +13,29 @@ class AppHeader(QFrame):
         self.setObjectName("Header")
         self.setFixedHeight(theme.HEADER_HEIGHT)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(theme.SPACING["xxl"], 0, theme.SPACING["xxl"], 0)
-        layout.setSpacing(theme.SPACING["lg"])
+        layout.setContentsMargins(theme.SPACING["md"], 0, theme.SPACING["md"], 0)
+        layout.setSpacing(theme.SPACING["sm"])
+
+        self.sidebar_button = widgets.icon_button("list-video", "Ẩn menu các bước")
+        self.sidebar_button.setAccessibleName("Ẩn menu các bước")
+        self.sidebar_button.setCheckable(True)
+        self.sidebar_button.setChecked(True)
+        layout.addWidget(self.sidebar_button)
 
         logo = QLabel()
-        logo.setPixmap(branding.logo(44))
-        logo.setFixedSize(44, 44)
+        logo.setPixmap(branding.logo(32))
+        logo.setFixedSize(32, 32)
         layout.addWidget(logo)
         name = QLabel(branding.APP_NAME)
         name.setObjectName("AppName")
         layout.addWidget(name)
-        separator = widgets.divider(horizontal=False)
-        separator.setFixedHeight(28)
-        layout.addWidget(separator)
-        layout.addWidget(widgets.muted_label(SUBTITLE))
         layout.addStretch(1)
 
         self.new_window_button = widgets.button("Cửa sổ mới", "square-plus")
         self.recent_button = widgets.button("Mở dự án", "folder-open")
         self.settings_button = widgets.button("Cài đặt", "settings")
-        buttons = (self.new_window_button, self.recent_button, self.settings_button)
-        for index, button in enumerate(buttons):
-            if index:
-                layout.addSpacing(theme.SPACING["sm"])
+        self.logs_button = widgets.button("Nhật ký", "file-text")
+        for button in (self.new_window_button, self.recent_button, self.settings_button, self.logs_button):
             layout.addWidget(button)
 
     def set_enabled(self, enabled):

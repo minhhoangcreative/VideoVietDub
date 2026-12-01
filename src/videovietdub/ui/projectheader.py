@@ -9,7 +9,6 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from videovietdub.ui import icons, theme, widgets
 
-CAPTION = "Dự án hiện tại"
 EMPTY_TITLE = "Chưa có dự án"
 EMPTY_HINT = "Dán liên kết video hoặc chọn video có sẵn trên máy để bắt đầu."
 
@@ -52,7 +51,7 @@ class ElideLabel(QLabel):
 
     def _elide(self):
         metrics = self.fontMetrics()
-        available = max(0, self.width() - 36)  # room for the rename button that follows the label
+        available = max(0, self.contentsRect().width())
         self.setText(metrics.elidedText(self._full_text, Qt.ElideRight, available))
 
 
@@ -62,15 +61,14 @@ class ProjectHeader(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(theme.SPACING["xxl"], theme.SPACING["lg"], theme.SPACING["xxl"], theme.SPACING["lg"])
-        layout.setSpacing(6)
-        layout.addWidget(widgets.caption(CAPTION))
+        layout.setContentsMargins(theme.SPACING["lg"], theme.SPACING["xs"], theme.SPACING["lg"], theme.SPACING["xs"])
+        layout.setSpacing(0)
 
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         self.title_label = ElideLabel(EMPTY_TITLE)
         self.title_label.setObjectName("Title")
-        self.title_label.setMinimumWidth(200)
+        self.title_label.setMinimumWidth(120)
         title_row.addWidget(self.title_label, 1)
         self.rename_button = widgets.icon_button("pencil", "Đổi tên dự án")
         self.rename_button.clicked.connect(self.rename_requested)

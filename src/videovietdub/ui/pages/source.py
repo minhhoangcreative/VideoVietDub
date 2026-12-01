@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
 from videovietdub.core import Project
 from videovietdub.runtime import format_timestamp
 from videovietdub.ui import theme, widgets
+from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.pages.base import StepPage
 from videovietdub.ui.pages.transcribe import language_display_name
 from videovietdub.ui.state import StepId, UiState
@@ -32,12 +33,11 @@ class SourcePage(StepPage):
         self.project = None
 
         self.content_layout.addWidget(widgets.field_label("Liên kết video"))
-        row = QHBoxLayout()
-        row.setSpacing(theme.SPACING["md"])
+        row = FlowLayout(h_spacing=theme.SPACING["sm"])
         self.link_entry = widgets.make_line_edit(PLACEHOLDER, leading_icon="play")
-        self.link_entry.setMinimumWidth(320)
+        self.link_entry.setMinimumWidth(240)
         self.link_entry.returnPressed.connect(lambda: self.start_requested.emit(self.link_entry.text().strip()))
-        row.addWidget(self.link_entry, 1)
+        row.add_widget(self.link_entry, stretch=1)
         self.start_button = widgets.button("Tải và dịch", "download", kind="primary")
         self.start_button.clicked.connect(lambda: self.start_requested.emit(self.link_entry.text().strip()))
         self.local_button = widgets.button("Chọn video trên máy…", "folder-open")
@@ -52,18 +52,14 @@ class SourcePage(StepPage):
         self.content_layout.addWidget(self.error_label)
 
         self.content_layout.addSpacing(8)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(theme.SPACING["xxl"])
-        grid.setVerticalSpacing(8)
+        options = FlowLayout(h_spacing=theme.SPACING["md"])
         mode, self.mode_box = widgets.make_combo("Chế độ xử lý", ("Cân bằng", "Nhanh"), expand=True)
         translator, self.translator_box = widgets.make_combo("Bộ dịch", expand=True)
         self.mode_box.currentTextChanged.connect(self.mode_changed)
         self.translator_box.currentTextChanged.connect(self.translator_changed)
-        grid.addWidget(mode, 0, 0)
-        grid.addWidget(translator, 0, 1)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        self.content_layout.addLayout(grid)
+        options.add_widget(mode, stretch=1)
+        options.add_widget(translator, stretch=1)
+        self.content_layout.addLayout(options)
 
         self.hint_banner = widgets.info_banner("")
         self.hint_label = self.hint_banner.label

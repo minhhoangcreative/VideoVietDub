@@ -5,9 +5,10 @@ from __future__ import annotations
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDoubleSpinBox,
     QHBoxLayout,
     QHeaderView,
-    QPlainTextEdit,
+    QSlider,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -16,15 +17,61 @@ from PySide6.QtWidgets import (
 from videovietdub.core import MAX_TEMPO, MIN_TEMPO, Project, effective_speed, format_speed, segment_deadline
 from videovietdub.runtime import format_timestamp
 from videovietdub.ui import theme, widgets
+from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.models import SegmentTableModel
-from videovietdub.ui.pages.base import StepPage, make_combo, make_table, make_textbox
+from videovietdub.ui.pages.base import StepPage, make_table, make_textbox
+from videovietdub.ui.pages.voice import VoiceControls
 from videovietdub.ui.state import StepId, UiState
 
-INHERIT_SPEED = "Theo dự án"
-SPEED_OPTIONS = {format_speed(i / 20): i / 20 for i in range(round(MIN_TEMPO * 20), round(MAX_TEMPO * 20) + 1)}
 NO_SELECTION = "Chưa chọn đoạn"
 EMPTY_TABLE = "Lời thoại sẽ hiện ở đây sau khi phân tích."
-SUBTITLE = "Chọn một hàng để xem lời gốc, nghe đoạn đó và sửa bản dịch. Bản chỉnh sửa tự lưu."
+
+
+class SpeedInput(QDoubleSpinBox):
+    def textFromValue(self, value):
+        return self.locale().toString(value, "f", 2).rstrip("0").rstrip(self.locale().decimalPoint())
+
+
+class SpeedControl(QWidget):
+    changed = Signal(float)
+
+    def __init__(self, label):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(theme.SPACING["sm"])
+        self.label = widgets.field_label(label)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(round(MIN_TEMPO * 100), round(MAX_TEMPO * 100))
+        self.slider.setSingleStep(1)
+        self.slider.setPageStep(5)
+        self.slider.setMinimumWidth(62)
+        self.slider.setAccessibleName(label)
+        self.input = SpeedInput()
+        self.input.setObjectName("SpeedInput")
+        self.input.setRange(MIN_TEMPO, MAX_TEMPO)
+        self.input.setDecimals(2)
+        self.input.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.input.setAlignment(Qt.AlignCenter)
+        self.input.setSingleStep(0.05)
+        self.input.setSuffix("×")
+        self.input.setKeyboardTracking(False)
+        self.input.setAccessibleName(label)
+        layout.addWidget(self.label)
+        layout.addWidget(self.slider, 1)
+        layout.addWidget(self.input)
+        self.slider.valueChanged.connect(lambda value: self._edited(value / 100))
+        self.input.valueChanged.connect(self._edited)
+        self.set_value(1)
+
+    def set_value(self, speed):
+        with QSignalBlocker(self.slider), QSignalBlocker(self.input):
+            self.slider.setValue(round(speed * 100))
+            self.input.setValue(speed)
+
+    def _edited(self, speed):
+        self.set_value(speed)
+        self.changed.emit(speed)
 
 
 class ReviewPage(StepPage):
@@ -36,8 +83,11 @@ class ReviewPage(StepPage):
     part_speed_changed = Signal(object)
 
     def __init__(self, parent=None):
-        super().__init__(StepId.REVIEW, "square-pen", SUBTITLE)
+        super().__init__(StepId.REVIEW, show_header=False)
         self.model = SegmentTableModel(self)
+        self.voice = VoiceControls(self.title, self)
+        self.content_layout.setSpacing(theme.SPACING["sm"])
+        self.content_layout.addWidget(self.voice)
 
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setChildrenCollapsible(False)
@@ -48,9 +98,9 @@ class ReviewPage(StepPage):
         left_layout.setContentsMargins(0, 0, 0, 0)
         self.table = make_table()
         self.table.setModel(self.model)
-        self.table.setMinimumWidth(240)
+        self.table.setMinimumWidth(180)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.selectionModel().currentRowChanged.connect(self._row_changed)
         left_layout.addWidget(self.table)
@@ -63,42 +113,54 @@ class ReviewPage(StepPage):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(theme.SPACING["md"], 0, 0, 0)
-        right_layout.setSpacing(theme.SPACING["sm"])
-        right.setMinimumWidth(360)
-        right.setMinimumHeight(260)
+        right_layout.setSpacing(theme.SPACING["xs"])
+        right.setMinimumWidth(310)
 
-        head = QHBoxLayout()
-        head.setSpacing(theme.SPACING["sm"])
-        head.addWidget(widgets.activity_label("Lời gốc"))
-        self.part_label = widgets.muted_label(NO_SELECTION)
-        head.addWidget(self.part_label)
-        head.addStretch(1)
+        actions = FlowLayout()
         self.play_button = widgets.button("Nghe gốc", "play", kind="compact")
         self.skip_button = widgets.button("Bỏ qua đoạn", "x", kind="compact")
         self.play_button.clicked.connect(self.play_requested)
         self.skip_button.clicked.connect(self.skip_requested)
-        head.addWidget(self.play_button)
-        head.addWidget(self.skip_button)
+        actions.addWidget(self.play_button)
+        actions.addWidget(self.voice.part_voice_button)
+        right_layout.addLayout(actions)
+
+        head = QHBoxLayout()
+        head.addWidget(widgets.activity_label("Lời gốc"))
+        self.part_label = widgets.muted_label(NO_SELECTION)
+        head.addWidget(self.part_label)
+        head.addStretch(1)
         right_layout.addLayout(head)
 
-        self.original = make_textbox(read_only=True, lines=3)
-        right_layout.addWidget(self.original, 1)
+        self.original = make_textbox(read_only=True, lines=2)
+        self.original.setMaximumHeight(48)
+        right_layout.addWidget(self.original)
 
-        speeds = QHBoxLayout()
-        speeds.setSpacing(theme.SPACING["md"])
-        speeds.addWidget(widgets.activity_label("Tiếng Việt"))
-        speeds.addStretch(1)
-        rate, self.project_speed_box = make_combo("Tốc độ dự án", SPEED_OPTIONS, expand=True)
-        part, self.part_speed_box = make_combo("Đoạn", (INHERIT_SPEED, *SPEED_OPTIONS), expand=True)
-        self.project_speed_box.currentIndexChanged.connect(self._project_speed_selected)
-        self.part_speed_box.currentIndexChanged.connect(self._part_speed_selected)
-        speeds.addWidget(rate, 1)
-        speeds.addWidget(part, 1)
-        right_layout.addLayout(speeds)
-
-        self.editor = make_textbox(lines=5)
+        translation_header = QHBoxLayout()
+        translation_header.addWidget(widgets.activity_label("Tiếng Việt"))
+        translation_header.addStretch(1)
+        translation_header.addWidget(self.voice.regenerate_button)
+        right_layout.addLayout(translation_header)
+        self.editor = make_textbox(lines=3)
         self.editor.textChanged.connect(self._text_changed)
         right_layout.addWidget(self.editor, 2)
+
+        self.project_speed = SpeedControl("Tốc độ dự án")
+        self.part_speed = SpeedControl("Tốc độ đoạn")
+        self.project_speed.changed.connect(self.project_speed_changed)
+        self.part_speed.changed.connect(lambda speed: self.part_speed_changed.emit(speed))
+        right_layout.addWidget(self.project_speed)
+        right_layout.addWidget(self.part_speed)
+        mode = QHBoxLayout()
+        self.speed_hint = widgets.muted_label("")
+        self.speed_hint.setWordWrap(True)
+        self.auto_speed_button = widgets.button("Về tự động", "rotate-ccw", kind="compact")
+        self.auto_speed_button.clicked.connect(lambda: self.part_speed_changed.emit(None))
+        right_layout.addWidget(self.speed_hint)
+        mode.addStretch(1)
+        mode.addWidget(self.auto_speed_button)
+        mode.addWidget(self.skip_button)
+        right_layout.addLayout(mode)
 
         footer = QHBoxLayout()
         self.pause_label = widgets.muted_label("")
@@ -109,18 +171,16 @@ class ReviewPage(StepPage):
         right_layout.addLayout(footer)
         self.splitter.addWidget(right)
         # The table takes its share of extra space so long sentences stay readable next to the editor.
-        self.splitter.setStretchFactor(0, 5)
+        self.splitter.setStretchFactor(0, 4)
         self.splitter.setStretchFactor(1, 6)
-        self.splitter.setSizes([440, 540])
+        self.splitter.setSizes([390, 590])
 
     # --- project and selection ----------------------------------------------------------------------
 
     def set_project(self, project: Project | None):
         self.model.set_project(project)
         self.empty_label.setVisible(project is None or not project.segments)
-        blocker = QSignalBlocker(self.project_speed_box)
-        self.project_speed_box.setCurrentText(format_speed(project.speech_speed) if project else "1×")
-        del blocker
+        self.project_speed.set_value(effective_speed(project) if project else 1)
         self.show_part(project, None)
 
     def select_row(self, index):
@@ -144,20 +204,26 @@ class ReviewPage(StepPage):
             )
         else:
             self.pause_label.setText("")
-        texts = (
+        for widget, text in (
             (self.original, part.original if part else ""),
             (self.editor, (part.vietnamese or "") if part else ""),
-            (
-                self.part_speed_box,
-                format_speed(effective_speed(project, part))
-                if part and part.speech_speed is not None
-                else INHERIT_SPEED,
-            ),
-        )
-        for widget, text in texts:
-            blocker = QSignalBlocker(widget)
-            widget.setPlainText(text) if isinstance(widget, QPlainTextEdit) else widget.setCurrentText(text)
-            del blocker
+        ):
+            with QSignalBlocker(widget):
+                widget.setPlainText(text)
+
+    def set_part_speed(self, project, part, timing=None):
+        preferred = effective_speed(project, part) if project and part else 1
+        manual = part is not None and part.speech_speed is not None
+        self.part_speed.set_value(timing.speed if timing else preferred)
+        detail = "Tự động theo timeline"
+        if manual:
+            detail = f"Đặt tay {format_speed(preferred)}"
+        if timing is not None:
+            label = "Ước tính" if timing.estimated else "Khớp timeline"
+            detail += " · Chưa khớp" if timing.error else f" · {label} {format_speed(timing.speed)}"
+        self.speed_hint.setText(detail if part is not None else "")
+        self.speed_hint.setToolTip(timing.error if timing else "")
+        self.auto_speed_button.setEnabled(manual and not self.state.busy)
 
     # --- editor -----------------------------------------------------------------------------------------
 
@@ -167,17 +233,8 @@ class ReviewPage(StepPage):
     def _text_changed(self):
         self.text_edited.emit(self.editor_text())
 
-    def _project_speed_selected(self, _index):
-        self.project_speed_changed.emit(SPEED_OPTIONS[self.project_speed_box.currentText()])
-
-    def _part_speed_selected(self, _index):
-        text = self.part_speed_box.currentText()
-        self.part_speed_changed.emit(None if text == INHERIT_SPEED else SPEED_OPTIONS[text])
-
     def set_project_speed(self, speed):
-        blocker = QSignalBlocker(self.project_speed_box)
-        self.project_speed_box.setCurrentText(format_speed(speed))
-        del blocker
+        self.project_speed.set_value(speed)
 
     def set_save_status(self, text):
         self.save_label.setText(text)
@@ -186,17 +243,19 @@ class ReviewPage(StepPage):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        orientation = Qt.Vertical if self.width() < 760 else Qt.Horizontal
+        orientation = Qt.Vertical if self.width() < 580 else Qt.Horizontal
         if self.splitter.orientation() != orientation:
             self.splitter.setOrientation(orientation)
-            self.splitter.setSizes([230, 330] if orientation == Qt.Vertical else [440, 540])
+            self.splitter.setSizes([200, 330] if orientation == Qt.Vertical else [390, 590])
 
     def apply_state(self, state: UiState):
         super().apply_state(state)
         selected = state.selected_part is not None
         self.table.setEnabled(not state.busy)
         self.editor.setReadOnly(not selected or state.busy)
-        self.project_speed_box.setEnabled(state.project is not None and not state.busy)
-        self.part_speed_box.setEnabled(selected and not state.busy)
+        self.project_speed.setEnabled(state.project is not None and not state.busy)
+        self.part_speed.setEnabled(selected and not state.busy)
+        self.auto_speed_button.setEnabled(selected and state.selected_part.speech_speed is not None and not state.busy)
+        self.voice.apply_state(state)
         self.play_button.setEnabled(selected and not state.busy)
         self.skip_button.setEnabled(selected and not state.busy)

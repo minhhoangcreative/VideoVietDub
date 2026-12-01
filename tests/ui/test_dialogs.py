@@ -4,8 +4,10 @@ from PySide6.QtWidgets import QLabel, QPushButton
 import pytest
 
 from videovietdub.core import Project, Segment, VoiceTiming
+from videovietdub.runtime import data_dir
 from videovietdub.settings import FolderSettings
 from videovietdub.ui import prompts
+from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
 from videovietdub.ui.dialogs.settings import SettingsDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
@@ -67,6 +69,20 @@ def test_settings_dialog_buttons_close(qtbot, tmp_path):
 
 
 # --- Open project -----------------------------------------------------------------------------------------
+
+
+def test_log_dialog_shows_latest_error_and_refreshes_provider_log(qtbot):
+    data_dir().mkdir()
+    path = data_dir() / "vieneu.log"
+    path.write_text("SDK failed to start", encoding="utf-8")
+    dialog = LogDialog("Không nạp được VieNeu")
+    qtbot.addWidget(dialog)
+    assert dialog.text.isReadOnly() and dialog.text.toPlainText() == "Không nạp được VieNeu"
+    dialog.source.setCurrentText("VieNeu")
+    assert dialog.text.toPlainText() == "SDK failed to start"
+    path.write_text("DLL load failed", encoding="utf-8")
+    buttons(dialog)["Làm mới"].click()
+    assert dialog.text.toPlainText() == "DLL load failed"
 
 
 def test_open_project_dialog_lists_and_selects(qtbot, tmp_path):

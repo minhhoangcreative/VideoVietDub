@@ -25,6 +25,7 @@ class VoiceTiming:
     speed: float = 1
     error: str = ""
     too_long: bool = False
+    estimated: bool = False
 
 
 class VoiceTooLong(PipelineError):

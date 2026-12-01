@@ -34,6 +34,7 @@ from videovietdub.settings import (
 )
 from videovietdub.tts import PROVIDERS
 from videovietdub.ui import audio_preview, prompts
+from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
 from videovietdub.ui.dialogs.settings import SettingsDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
@@ -42,7 +43,7 @@ from videovietdub.ui.pages.export import ExportPage
 from videovietdub.ui.pages.review import ReviewPage
 from videovietdub.ui.pages.source import SourcePage
 from videovietdub.ui.pages.transcribe import TranscribePage, TranslatePage, language_display_name
-from videovietdub.ui.pages.voice import VOICE_HINT, VoicePage
+from videovietdub.ui.pages.voice import VOICE_HINT
 from videovietdub.ui.project_session import ProjectSession
 from videovietdub.ui.projectheader import metadata_html
 from videovietdub.ui.state import StepId, UiState, merge_states, project_step_states, stage_states
@@ -71,6 +72,8 @@ class Studio(QObject):
         self.session.previews = data_dir() / "speech-previews" / str(os.getpid())
         self.folders = FolderSettings.load()
         self.timing_report = None
+        self.segment_timings = {}
+        self.last_error = ""
         self.selected = None
         self.export_dir = None
         self.current_callback = None
@@ -93,9 +96,9 @@ class Studio(QObject):
         self.transcribe = TranscribePage()
         self.translate = TranslatePage()
         self.review = ReviewPage()
-        self.voice_page = VoicePage()
+        self.voice_controls = self.review.voice
         self.export_page = ExportPage()
-        self.pages = (self.source, self.transcribe, self.translate, self.review, self.voice_page, self.export_page)
+        self.pages = (self.source, self.transcribe, self.translate, self.review, self.export_page)
         for page in self.pages:
             window.add_page(page)
         self._wire()
@@ -105,7 +108,7 @@ class Studio(QObject):
         self.translate.set_translators(labels)
         self.set_translator(self.translator, save=False)
         self.source.set_mode(self.mode)
-        self.voice_page.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[self.provider_key].label)
+        self.voice_controls.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[self.provider_key].label)
         self.refresh_voices()
         self.window.show_page(StepId.SOURCE)
         self.show_progress(
@@ -137,7 +140,7 @@ class Studio(QObject):
         review.skip_requested.connect(self.skip)
         review.project_speed_changed.connect(self.change_project_speed)
         review.part_speed_changed.connect(self.change_part_speed)
-        voice = self.voice_page
+        voice = self.voice_controls
         voice.provider_changed.connect(self.change_provider)
         voice.voice_changed.connect(self.change_voice)
         voice.gender_changed.connect(self.filter_voices)
@@ -152,6 +155,7 @@ class Studio(QObject):
         window.new_window_button.clicked.connect(self.open_new_window)
         window.recent_button.clicked.connect(self.open_recent)
         window.settings_button.clicked.connect(self.open_settings)
+        window.header.logs_button.clicked.connect(self.open_logs)
         window.activity.cancel_clicked.connect(self.cancel_task)
         window.activity.navigate.connect(self.show_page)
         window.project_header.rename_requested.connect(self.rename_project)
@@ -166,7 +170,7 @@ class Studio(QObject):
         session.segment_changed.connect(self.on_segment_changed)
         session.speed_changed.connect(self.on_speed_changed)
         session.save_status.connect(self.review.set_save_status)
-        session.save_failed.connect(lambda text: prompts.error(self.window, text))
+        session.save_failed.connect(self.show_error)
 
     # --- state ---------------------------------------------------------------------------------------
 
@@ -186,7 +190,7 @@ class Studio(QObject):
         self.window.activity.apply_state(self.state)
 
     def voice_ready(self):
-        return bool(self.voice and self.voice in self.voice_page.voice_ids)
+        return bool(self.voice and self.voice in self.voice_controls.voice_ids)
 
     def show_page(self, step_id):
         self.refresh_summaries()
@@ -223,6 +227,7 @@ class Studio(QObject):
     # --- project -------------------------------------------------------------------------------------
 
     def on_project_changed(self, project):
+        self.segment_timings.clear()
         self.review.set_project(project)
         self.selected = None
         self.review_confirmed = False
@@ -292,15 +297,18 @@ class Studio(QObject):
 
     def show_part(self):
         project = self.session.project
-        part = project.segments[self.selected] if project is not None and self.selected is not None else None
         self.review.show_part(project, self.selected)
-        if part is None:
-            self.voice_page.set_selected("Chưa chọn đoạn")
-        else:
-            text = " ".join((part.vietnamese or part.original).split())
-            span = f"{format_timestamp(part.start)} → {format_timestamp(part.end)}"
-            self.voice_page.set_selected(f"Đoạn {span}  ·  {text}")
+        self.refresh_part_speed()
         self.controls()
+
+    def refresh_part_speed(self):
+        project = self.session.project
+        part = self.session.segment(self.selected) if self.selected is not None else None
+        self.review.set_part_speed(project, part, self.segment_timings.get(self.selected))
+
+    def set_segment_timings(self, results):
+        self.segment_timings = {timing.index: timing for timing in results}
+        self.refresh_part_speed()
 
     def store_edit(self):
         if self.runner.busy or self.selected is None:
@@ -310,6 +318,8 @@ class Studio(QObject):
             self.update_part()
 
     def on_segment_changed(self, row):
+        self.segment_timings = {index: timing for index, timing in self.segment_timings.items() if index < row}
+        self.refresh_part_speed()
         self.review.model.refresh_row(row)
         self.update_metadata()
         # An edit after confirmation needs a fresh review, and its clip must be generated again.
@@ -332,7 +342,11 @@ class Studio(QObject):
         self.show_part()
 
     def on_speed_changed(self):
-        self.review.set_project_speed(self.session.project.speech_speed)
+        self.segment_timings.clear()
+        self.clips_ready = False
+        self.review.set_project_speed(effective_speed(self.session.project))
+        self.refresh_part_speed()
+        self.refresh_steps()
 
     def change_project_speed(self, speed):
         if self.runner.busy or self.session.project is None:
@@ -345,7 +359,7 @@ class Studio(QObject):
             return
         self.session.set_segment_speed(self.selected, speed)
         self.after_speed_change()
-        self.review.show_part(self.session.project, self.selected)
+        self.refresh_part_speed()
 
     def after_speed_change(self):
         if self.close_timing_report() or self.stage == "export":
@@ -368,7 +382,7 @@ class Studio(QObject):
         self.voice = voice
         self.gender = ALL
         self.region = ALL
-        self.voice_page.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[key].label)
+        self.voice_controls.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[key].label)
         self.refresh_voices()
 
     def refresh_voices(self):
@@ -384,10 +398,10 @@ class Studio(QObject):
         ids = tuple(voice.id for voice in matched)
         if catalog and self.voice not in ids:
             self.voice = next((voice.id for voice in matched if voice.default), ids[0] if ids else "")
-        self.voice_page.set_filters(
+        self.voice_controls.set_filters(
             (ALL, *genders) if genders else (), (ALL, *regions) if regions else (), self.gender, self.region
         )
-        self.voice_page.set_voices(ids, self.voice)
+        self.voice_controls.set_voices(ids, self.voice)
         self.controls()
 
     def change_provider(self, label):
@@ -416,8 +430,8 @@ class Studio(QObject):
         self.run_task(task, ready, "preview", cancellable=True, hint=VOICE_HINT)
 
     def filter_voices(self, _text):
-        self.gender = self.voice_page.gender_box.currentText()
-        self.region = self.voice_page.region_box.currentText()
+        self.gender = self.voice_controls.gender_box.currentText()
+        self.region = self.voice_controls.region_box.currentText()
         self.refresh_voices()
         self.change_voice(self.voice)
 
@@ -436,6 +450,8 @@ class Studio(QObject):
             self.session.request_save()
             # Another voice means every clip has to be generated again.
             self.clips_ready = False
+            self.segment_timings.clear()
+            self.refresh_part_speed()
             self.refresh_steps()
             if self.stage == "export":
                 self.show_review()
@@ -516,10 +532,15 @@ class Studio(QObject):
     def on_failed(self, label):
         self.current_callback = None
         stage = "preview" if self.operation == "preview" else self.stage
-        self.show_progress(
-            Progress(stage, "Thao tác bị gián đoạn", detail="Xem thông báo lỗi để biết bước cần xử lý."), "error"
-        )
+        self.show_progress(Progress(stage, "Thao tác bị gián đoạn", detail="Mở Nhật ký để xem chi tiết lỗi."), "error")
+        self.show_error(label)
+
+    def show_error(self, label):
+        self.last_error = label
         prompts.error(self.window, label)
+
+    def open_logs(self):
+        LogDialog(self.last_error, self.window).exec()
 
     def on_cancelled(self):
         self.current_callback = None
@@ -597,7 +618,8 @@ class Studio(QObject):
                 "error",
             )
             self.show_page(StepId.REVIEW if project.segments else StepId.TRANSCRIBE)
-            prompts.warning(self.window, "\n\n".join([error, *notes]))
+            self.last_error = "\n\n".join([error, *notes])
+            prompts.warning(self.window, self.last_error)
             return
         if not project.segments:
             self.show_progress(
@@ -759,8 +781,11 @@ class Studio(QObject):
 
     def play_voice(self, *, sample=False, regenerate=False):
         from videovietdub.core import preview_voice, regenerate_segment
+        from videovietdub.core.timeline import preview_segment
 
         self.store_edit()
+        index = self.selected
+        timing = self.segment_timings.get(index)
         key, voice = self.provider_key, self.voice
         project = self.session.project
         if sample:
@@ -782,15 +807,28 @@ class Studio(QObject):
 
         def task(progress, cancel):
             project.folder.mkdir(parents=True, exist_ok=True)
-            return preview_voice(project, part, lambda update: progress(replace(update, stage="preview")), cancel)
 
-        def ready(path):
+            def report(update):
+                progress(replace(update, stage="preview"))
+
+            if sample:
+                return preview_voice(project, part, report, cancel)
+            return preview_segment(project, index, part, report, cancel, timing=timing)
+
+        def ready(result):
+            path, measured = (result, None) if sample else result
             if regenerate:
                 original.tts_revisions = part.tts_revisions
+                self.segment_timings.clear()
+                self.clips_ready = False
                 self.session.save_now()
+                self.refresh_steps()
+            if measured is not None:
+                self.segment_timings[index] = measured
+                self.refresh_part_speed()
             audio_preview.play(path)
             status = "Đã tạo lại giọng cho đoạn đã chọn" if regenerate else "Đã mở bản nghe thử"
-            self.show_progress(Progress("preview", status), "idle")
+            self.show_progress(Progress("preview", status, detail=measured.error if measured else ""), "idle")
 
         self.run_task(task, ready, "preview", cancellable=True, hint=VOICE_HINT)
 
@@ -818,6 +856,7 @@ class Studio(QObject):
             return check_voice_timing(project, lambda update: progress(replace(update, stage="preview")), cancel)
 
         def done(results):
+            self.set_segment_timings(results)
             errors = sum(bool(result.error) for result in results)
             # The check generated every clip; the voice step is complete only when all of them fit.
             self.clips_ready = self.session.project is project and not errors
@@ -868,11 +907,12 @@ class Studio(QObject):
         # Confirming the translation for export is what marks the review step as complete.
         self.review_confirmed = True
         self.refresh_steps()
+        timings = []
 
         def task(progress, cancel):
             try:
                 folder.mkdir(parents=True, exist_ok=True)
-                return export_project(project, folder, progress, cancel)
+                return export_project(project, folder, progress, cancel, on_timing=timings.append)
             except (PermissionError, FileNotFoundError) as error:
                 raise PipelineError(
                     f"Không ghi được tệp. Hãy kiểm tra thư mục xuất trong Cài đặt.\n{folder}"
@@ -880,6 +920,7 @@ class Studio(QObject):
 
         def done(result):
             self.export_dir, fast = result
+            self.set_segment_timings(timings)
             self.clips_ready = True
             self.refresh_steps()
             self.show_progress(

@@ -82,7 +82,7 @@ def fit_clip(clip, pcm, available, rate, *, preferred_speed=1.0):
         raise PipelineError("Không tạo được âm thanh ở tốc độ đã chọn. Hãy thử một tốc độ khác.")
     if available is None or len(adjusted) // 2 <= available:
         return normalize_pcm(adjusted), preferred_speed
-    speed = min(MAX_TEMPO, max(preferred_speed * 1.02, (frames / available) * 1.04))
+    speed = min(MAX_TEMPO, max(preferred_speed * 1.02, (frames / max(1, available)) * 1.04))
     for attempt in range(4):
         if attempt == 3:
             speed = MAX_TEMPO

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QSizePolicy
 
 from videovietdub.core import Progress
 from videovietdub.ui import icons, theme, widgets
-from videovietdub.ui.state import STAGE_LABELS, STAGE_ORDER, UiState
+from videovietdub.ui.projectheader import ElideLabel
+from videovietdub.ui.state import NAV_ORDER, STAGE_LABELS, UiState
 
 STATE_ICONS = {
     "idle": ("circle-check", theme.SUCCESS),
@@ -38,12 +39,13 @@ class StatusBar(QFrame):
         separator = widgets.divider(horizontal=False)
         separator.setFixedHeight(22)
         layout.addWidget(separator)
-        self.detail_label = widgets.muted_label("")
-        self.detail_label.setWordWrap(True)
+        self.detail_label = ElideLabel()
+        self.detail_label.setObjectName("Muted")
+        self.detail_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.detail_label, 1)
 
         self.progress = QProgressBar()
-        self.progress.setMinimumWidth(160)
+        self.progress.setMinimumWidth(96)
         self.progress.setMaximumWidth(320)
         self.progress.setTextVisible(False)
         self.progress.hide()
@@ -77,32 +79,32 @@ class StatusBar(QFrame):
     def set_page(self, page):
         """Shows the ◀ / next-step buttons for ``page``; the first step has no ◀, the last no next."""
         self._page = page
-        index = STAGE_ORDER.index(page.step_id)
+        index = NAV_ORDER.index(page.step_id)
         self.prev_button.setVisible(index > 0)
-        self.next_button.setVisible(index + 1 < len(STAGE_ORDER))
-        if index + 1 < len(STAGE_ORDER):
-            self.next_button.setText(STAGE_LABELS[STAGE_ORDER[index + 1]])
-            self.next_button.setToolTip(f"Đến {STAGE_LABELS[STAGE_ORDER[index + 1]]}")
+        self.next_button.setVisible(index + 1 < len(NAV_ORDER))
+        if index + 1 < len(NAV_ORDER):
+            self.next_button.setText(STAGE_LABELS[NAV_ORDER[index + 1]])
+            self.next_button.setToolTip(f"Đến {STAGE_LABELS[NAV_ORDER[index + 1]]}")
         self.apply_state(self._state)
 
     def _go_back(self):
         if self._page is not None:
-            index = STAGE_ORDER.index(self._page.step_id)
+            index = NAV_ORDER.index(self._page.step_id)
             if index > 0:
-                self.navigate.emit(STAGE_ORDER[index - 1])
+                self.navigate.emit(NAV_ORDER[index - 1])
 
     def _go_forward(self):
         if self._page is not None:
-            index = STAGE_ORDER.index(self._page.step_id)
-            if index + 1 < len(STAGE_ORDER):
-                self.navigate.emit(STAGE_ORDER[index + 1])
+            index = NAV_ORDER.index(self._page.step_id)
+            if index + 1 < len(NAV_ORDER):
+                self.navigate.emit(NAV_ORDER[index + 1])
 
     # --- status -----------------------------------------------------------------------------------
 
     def show_progress(self, update: Progress, state="running"):
         """Mirrors the former progress bar: indeterminate while connecting or loading, else a percentage."""
         self.status_label.setText(update.label)
-        self.detail_label.setText(update.detail)
+        self.detail_label.set_text(update.detail)
         name, color = STATE_ICONS.get(state, STATE_ICONS["running"])
         self.state_icon.setPixmap(icons.pixmap(name, color, 20))
         busy = state == "running"

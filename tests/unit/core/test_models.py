@@ -102,7 +102,7 @@ def test_format_speed(speed, expected):
 
 
 @pytest.mark.parametrize(
-    "speed, expected", [(0.5, 0.75), (3, 2.0), (1.2, 1.2), (math.nan, 1.0), ("x", 1.0), (None, 1.0)]
+    "speed, expected", [(0.5, 1.0), (3, 2.0), (1.2, 1.2), (math.nan, 1.0), ("x", 1.0), (None, 1.0)]
 )
 def test_bounded_speed(speed, expected):
     assert bounded_speed(speed) == expected

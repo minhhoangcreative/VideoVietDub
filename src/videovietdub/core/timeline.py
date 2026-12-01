@@ -5,7 +5,7 @@ import logging
 from videovietdub.core.audio import decode_clip, effective_speed, fit_clip, write_silence
 from videovietdub.core.config import MAX_LEADING_PAUSE, MAX_TEMPO
 from videovietdub.core.models import Progress, VoiceTiming, VoiceTooLong
-from videovietdub.core.speech import prepare_voice_clips, speech_clip, voice_rate
+from videovietdub.core.speech import prepare_voice_clips, speech_clip, voice_rate, write_preview
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.formatting import format_timestamp
 from videovietdub.tts import PROVIDERS
@@ -20,6 +20,47 @@ def segment_deadline(project, index):
     return project.duration
 
 
+def segment_window(project, index, rate, cursor=0):
+    part = project.segments[index]
+    start = round(part.start * rate)
+    latest = round(segment_deadline(project, index) * rate)
+    previous_end = round(project.segments[index - 1].end * rate) if index else 0
+    end = min(latest, round(part.end * rate))
+    # Reserve the original speech intervals, including segments marked to skip.
+    earliest = max(cursor, min(previous_end, start), start - round(MAX_LEADING_PAUSE * rate))
+    return start, end, latest, max(0, latest - earliest)
+
+
+def preview_segment(project, index, part, progress, cancel=None, *, timing=None):
+    """Listen to one segment without generating the earlier segments just for a preview."""
+    clip = speech_clip(project, part)
+    prepare_voice_clips(project, [clip], progress, cancel)
+    rate = voice_rate(project)
+    start, end, _, available = segment_window(project, index, rate)
+    has_earlier_speech = any((p.vietnamese or "").strip() for p in project.segments[:index])
+    estimated = (timing is None or timing.estimated) and has_earlier_speech
+    if timing is not None:
+        available = round(timing.available * rate)
+    pcm = decode_clip(clip[0], rate)
+    duration = len(pcm) / (2 * rate)
+    preferred = effective_speed(project, part)
+    error = ""
+    too_long = False
+    try:
+        if end <= start:
+            raise PipelineError("Mốc lời thoại bị trùng.")
+        audio, speed = fit_clip(clip[0], pcm, available, rate, preferred_speed=preferred)
+    except PipelineError as failure:
+        error = str(failure)
+        too_long = isinstance(failure, VoiceTooLong)
+        audio, speed = fit_clip(clip[0], pcm, None, rate, preferred_speed=MAX_TEMPO if too_long else preferred)
+    check_cancel(cancel)
+    return (
+        write_preview(project, audio, rate),
+        VoiceTiming(index, duration, available / rate, speed, error, too_long, estimated),
+    )
+
+
 def fit_voice(project, progress, cancel=None, *, check_all=False):
     """Yields (VoiceTiming, placement in frames, PCM) for every spoken segment, in order.
 
@@ -32,19 +73,12 @@ def fit_voice(project, progress, cancel=None, *, check_all=False):
     clips = [speech_clip(project, part) for _, part in spoken]
     prepare_voice_clips(project, clips, progress, cancel)
     rate = voice_rate(project)
-    leading_pause = round(MAX_LEADING_PAUSE * rate)
     cursor = 0
     label = "Đang kiểm tra độ dài" if check_all else "Đang căn giọng theo video"
     progress(Progress("voice", label, 0, f"0/{len(spoken)} đoạn đã xử lý"))
     for done, ((index, part), (clip, _, _)) in enumerate(zip(spoken, clips, strict=True), 1):
         check_cancel(cancel)
-        start = round(part.start * rate)
-        latest = round(segment_deadline(project, index) * rate)
-        previous_end = round(segments[index - 1].end * rate) if index else 0
-        end = min(latest, round(part.end * rate))
-        # Reserve the original speech intervals, including segments marked to skip.
-        earliest = max(cursor, min(previous_end, start), start - leading_pause)
-        available = max(0, latest - earliest)
+        start, end, latest, available = segment_window(project, index, rate, cursor)
         duration = None
         try:
             if start < cursor or end <= start:
@@ -59,7 +93,12 @@ def fit_voice(project, progress, cancel=None, *, check_all=False):
             cursor = max(cursor, end)
             yield (
                 VoiceTiming(
-                    index, duration, available / rate, error=str(error), too_long=isinstance(error, VoiceTooLong)
+                    index,
+                    duration,
+                    available / rate,
+                    speed=MAX_TEMPO if isinstance(error, VoiceTooLong) else effective_speed(project, part),
+                    error=str(error),
+                    too_long=isinstance(error, VoiceTooLong),
                 ),
                 0,
                 b"",
@@ -73,7 +112,7 @@ def fit_voice(project, progress, cancel=None, *, check_all=False):
         progress(Progress("voice", label, done / len(spoken), f"{done}/{len(spoken)} đoạn đã xử lý"))
 
 
-def render_voice(project, timeline, progress, cancel=None):
+def render_voice(project, timeline, progress, cancel=None, *, on_timing=None):
     """Writes the full PCM timeline and returns the start times read at maximum speed."""
     rate = voice_rate(project)
     total = round(project.duration * rate)
@@ -81,6 +120,8 @@ def render_voice(project, timeline, progress, cancel=None):
     fast = []
     with timeline.open("wb") as output:
         for timing, placed_start, pcm in fit_voice(project, progress, cancel):
+            if on_timing is not None:
+                on_timing(timing)
             part = project.segments[timing.index]
             if timing.speed >= MAX_TEMPO and timing.speed > effective_speed(project, part):
                 fast.append(part.start)

@@ -10,7 +10,7 @@ from videovietdub.ui.activity import ActivityStrip
 from videovietdub.ui.appheader import AppHeader
 from videovietdub.ui.projectheader import ProjectHeader
 from videovietdub.ui.sidebar import StepSidebar
-from videovietdub.ui.state import StepId
+from videovietdub.ui.state import StepId, navigation_step
 
 APP_TITLE = "Lồng tiếng Việt"
 
@@ -36,6 +36,7 @@ class MainWindow(QMainWindow):
         row.setSpacing(0)
         self.sidebar = StepSidebar()
         row.addWidget(self.sidebar)
+        self.header.sidebar_button.toggled.connect(self.set_sidebar_visible)
         right = QWidget()
         column = QVBoxLayout(right)
         column.setContentsMargins(0, 0, 0, 0)
@@ -45,9 +46,9 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         column.addWidget(self.stack, 1)
         self.activity = ActivityStrip()
-        column.addWidget(self.activity)
         row.addWidget(right, 1)
         root.addWidget(body, 1)
+        root.addWidget(self.activity)
         self.setCentralWidget(central)
         self.sidebar.set_current(StepId.SOURCE)
         self.place(offset)
@@ -84,15 +85,22 @@ class MainWindow(QMainWindow):
             self.activity.set_page(page)
 
     def page(self, step_id):
-        return self.pages[step_id]
+        return self.pages[navigation_step(step_id)]
 
     def show_page(self, step_id):
+        step_id = navigation_step(step_id)
         page = self.pages[step_id]
         self.stack.setCurrentWidget(page)
         self.sidebar.set_current(step_id)
         self.activity.set_page(page)
         page.show_event()
         return page
+
+    def set_sidebar_visible(self, visible):
+        self.sidebar.setVisible(visible)
+        hint = "Ẩn menu các bước" if visible else "Hiện menu các bước"
+        self.header.sidebar_button.setToolTip(hint)
+        self.header.sidebar_button.setAccessibleName(hint)
 
     def current_page(self):
         return self.stack.currentWidget()

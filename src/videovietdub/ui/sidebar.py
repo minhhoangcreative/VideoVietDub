@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from videovietdub.ui import icons, theme
-from videovietdub.ui.state import STAGE_ORDER, STAGES, STATE_TEXT, StepId, StepState
+from videovietdub.ui.state import NAV_ORDER, STAGE_LABELS, STATE_TEXT, StepId, StepState, review_badge
 
 STEP_ICONS = {
     StepId.SOURCE: "link",
@@ -21,7 +21,7 @@ STEP_SUBTITLES = {
     StepId.SOURCE: "Chọn video và thiết lập dịch",
     StepId.TRANSCRIBE: "Trích xuất lời thoại từ video",
     StepId.TRANSLATE: "Dịch lời thoại sang tiếng Việt",
-    StepId.REVIEW: "Xem và chỉnh sửa bản dịch",
+    StepId.REVIEW: "Sửa lời và nghe lồng tiếng",
     StepId.VOICE: "Tạo giọng đọc tiếng Việt",
     StepId.EXPORT: "Xuất video đã lồng tiếng",
 }
@@ -158,9 +158,6 @@ class StepItem(QFrame):
         self.name_label.setObjectName("StepName")
         icon_row.addWidget(self.name_label)
         icon_row.addStretch(1)
-        self.badge_label = QLabel()
-        self.badge_label.setObjectName("NavSubtitle")
-        icon_row.addWidget(self.badge_label)
         content.addLayout(icon_row)
         self.state_label = QLabel(STEP_SUBTITLES[step_id])
         self.state_label.setObjectName("NavSubtitle")
@@ -212,8 +209,9 @@ class StepItem(QFrame):
         self.name_label.style().polish(self.name_label)
         color = theme.PRIMARY if self.active else theme.MUTED
         self.icon_label.setPixmap(icons.pixmap(STEP_ICONS[self.step_id], color, 22, ratio))
-        self.state_label.setText(STEP_SUBTITLES[self.step_id])
-        self.badge_label.setText("" if state in (StepState.IDLE, StepState.DONE) else STATE_TEXT[state])
+        description = STEP_SUBTITLES[self.step_id] if state in (StepState.IDLE, StepState.DONE) else STATE_TEXT[state]
+        self.state_label.setText(description)
+        self.setToolTip(f"{self.name_label.text()} · {STATE_TEXT[state]}")
         self.setProperty("active", self.active)
         self.style().unpolish(self)
         self.style().polish(self)
@@ -239,8 +237,8 @@ class StepSidebar(QFrame):
         layout.setContentsMargins(12, 20, 12, 12)
         layout.setSpacing(0)
         self.items = {}
-        for index, (step_id, name) in enumerate(STAGES):
-            item = StepItem(step_id, name, index)
+        for index, step_id in enumerate(NAV_ORDER):
+            item = StepItem(step_id, STAGE_LABELS[step_id], index)
             item.clicked.connect(self.navigate)
             layout.addWidget(item)
             self.items[step_id] = item
@@ -248,8 +246,11 @@ class StepSidebar(QFrame):
         self._current = None
 
     def set_states(self, states):
-        for step_id in STAGE_ORDER:
-            self.items[step_id].set_state(states.get(step_id, StepState.IDLE))
+        for step_id, item in self.items.items():
+            state = states.get(step_id, StepState.IDLE)
+            if step_id == StepId.REVIEW:
+                state = review_badge(state, states.get(StepId.VOICE, StepState.IDLE))
+            item.set_state(state)
 
     def set_current(self, step_id):
         self._current = step_id
@@ -269,7 +270,7 @@ class StepSidebar(QFrame):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing)
-        for upper, lower in zip(STAGE_ORDER, STAGE_ORDER[1:], strict=False):
+        for upper, lower in zip(NAV_ORDER, NAV_ORDER[1:], strict=False):
             start = self.items[upper].node_center()
             end = self.items[lower].node_center()
             done = self.items[upper].state == StepState.DONE

@@ -19,6 +19,7 @@ from videovietdub.core import (
     validate_voice_project,
 )
 from videovietdub.core import translation as translation_package
+from videovietdub.core.timeline import preview_segment
 from videovietdub.core.translation import m2m100
 from videovietdub.core.translation.ollama import TranslatorUnavailable
 from videovietdub.runtime import PipelineError, TaskCancelled
@@ -161,6 +162,26 @@ def test_check_voice_timing_and_preview(video_project, fake_whisper, fake_m2m100
     assert fake_provider.calls == ["Xin chào: Hello there.", "Xin chào: How are you?"]
     preview = preview_voice(video_project, video_project.segments[0], lambda update: None, None)
     assert preview.is_file() and preview.name == "preview-vi.wav"
+
+
+def test_preview_and_export_share_automatic_segment_speed(video_project, fake_provider, tmp_path):
+    from videovietdub.core import Segment
+
+    project = video_project
+    project.segments = [Segment(0, 1, "a", "a" * 31), Segment(1, 3, "b", "b" * 10)]
+    project.tts_provider, project.voice = "fake", "Giọng thử"
+    preview, timing = preview_segment(project, 0, project.segments[0], lambda _: None)
+    assert preview.is_file() and 1 < timing.speed <= 2 and not timing.error
+    assert project.segments[0].speech_speed is None
+    assert fake_provider.calls == ["a" * 31]
+
+    checked = check_voice_timing(project, lambda _: None)
+    assert checked[0].speed == timing.speed and checked[1].speed == 1
+    exported = []
+    output, _ = export_project(project, tmp_path, lambda _: None, on_timing=exported.append)
+    assert (output / "Tieng Viet.mp4").is_file() and (output / "Tieng Viet.mp3").is_file()
+    assert exported == checked
+    assert fake_provider.calls == ["a" * 31, "b" * 10]
 
 
 def test_validate_voice_project(video_project, fake_whisper):

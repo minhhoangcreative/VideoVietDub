@@ -16,7 +16,7 @@ def test_stage_order_matches_sidebar():
         StepId.VOICE,
         StepId.EXPORT,
     )
-    assert ui_state.STAGE_LABELS[StepId.REVIEW] == "Duyệt bản dịch"
+    assert ui_state.STAGE_LABELS[StepId.REVIEW] == "Duyệt và tạo giọng"
     assert stage_index("preview") == -1 and stage_index(StepId.EXPORT) == 5
 
 

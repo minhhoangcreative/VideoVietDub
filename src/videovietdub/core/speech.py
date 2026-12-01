@@ -82,6 +82,10 @@ def preview_voice(project, part, progress, cancel):
     rate = voice_rate(project)
     pcm, _ = clip_pcm(item[0], None, rate, preferred_speed=effective_speed(project, part))
     check_cancel(cancel)
+    return write_preview(project, pcm, rate)
+
+
+def write_preview(project, pcm, rate):
     output = project.folder / "preview-vi.wav"
     with wave.open(str(output), "wb") as audio:
         audio.setparams((1, 2, rate, 0, "NONE", "not compressed"))
