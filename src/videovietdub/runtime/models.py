@@ -1,13 +1,14 @@
 from pathlib import Path
 
-from videovietdub.runtime.paths import data_dir
+from videovietdub.runtime.paths import data_dir, model_storage
 
 
 def model_files(model):
     from huggingface_hub import snapshot_download
 
     repo, revision, assets = model
-    options = dict(repo_id=repo, revision=revision, allow_patterns=assets, cache_dir=data_dir() / "models")
+    cache = (model_storage() or data_dir()) / "models"
+    options = dict(repo_id=repo, revision=revision, allow_patterns=assets, cache_dir=cache)
     try:
         cached = Path(snapshot_download(**options, local_files_only=True))
         if all((cached / asset).is_file() for asset in assets):

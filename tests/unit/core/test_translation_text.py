@@ -99,6 +99,28 @@ def test_ollama_paths_follow_the_data_folder(tmp_path):
     assert ollama.OLLAMA.server is None and ollama.OLLAMA.process is None
 
 
+def test_ollama_custom_storage_excludes_other_servers(monkeypatch, tmp_path):
+    model_storage = tmp_path / "AI"
+    custom = model_storage / "ollama-models"
+    server = (ollama.HOSTS[1], 123, "ollama.exe")
+    monkeypatch.setattr(ollama, "model_storage", lambda: model_storage)
+    monkeypatch.setattr(ollama, "probe", lambda host: "0.40.19")
+    monkeypatch.setattr(ollama.OLLAMA, "managed_server", lambda: (server, None))
+    assert ollama.OLLAMA.models == custom
+    assert ollama.OLLAMA.running() is None
+
+    monkeypatch.setattr(ollama.OLLAMA, "managed_server", lambda: (None, None))
+    assert ollama.OLLAMA.running() is None
+
+    monkeypatch.setattr(ollama.OLLAMA, "server", None)
+    monkeypatch.setattr(ollama.OLLAMA, "url", "")
+    monkeypatch.setattr(ollama.OLLAMA, "version", "")
+    monkeypatch.setattr(ollama.OLLAMA, "managed_server", lambda: (server, custom))
+    assert ollama.OLLAMA.running() == "0.40.19"
+    assert ollama.OLLAMA.url == f"http://{server[0]}"
+    assert ollama.OLLAMA.server == server
+
+
 def test_pending_downloads_lists_both_items_when_nothing_is_installed(monkeypatch, tmp_path):
     monkeypatch.setattr(ollama.OLLAMA, "running", lambda: None)
     monkeypatch.setattr(ollama.OLLAMA, "find_binary", lambda: None)
@@ -121,12 +143,14 @@ def test_pending_downloads_empty_when_ready(monkeypatch):
     assert ollama.pending_downloads() == []
 
 
-def test_pending_downloads_skips_binary_download_when_installed(monkeypatch, tmp_path):
+@pytest.mark.parametrize("custom", [False, True])
+def test_pending_downloads_skips_downloads_when_files_exist(monkeypatch, tmp_path, custom):
     binary = tmp_path / "ollama.exe"
     binary.write_bytes(b"")
-    manifest = (
-        tmp_path / ".ollama" / "models" / "manifests" / "registry.ollama.ai" / "library" / "translategemma" / "4b"
-    )
+    monkeypatch.delenv("OLLAMA_MODELS", raising=False)
+    monkeypatch.setattr(ollama, "model_storage", lambda: tmp_path if custom else None)
+    model_dir = tmp_path / "ollama-models" if custom else tmp_path / ".ollama" / "models"
+    manifest = model_dir / "manifests" / "registry.ollama.ai" / "library" / "translategemma" / "4b"
     manifest.parent.mkdir(parents=True)
     manifest.write_bytes(b"")
     monkeypatch.setattr(ollama.OLLAMA, "running", lambda: None)

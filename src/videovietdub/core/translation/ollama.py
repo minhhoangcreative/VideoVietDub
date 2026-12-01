@@ -21,7 +21,7 @@ import zipfile
 from videovietdub.core.models import Progress
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.locking import FileLock
-from videovietdub.runtime.paths import data_dir, vc_runtime_dir
+from videovietdub.runtime.paths import data_dir, model_storage, vc_runtime_dir
 
 LOG = logging.getLogger(__name__)
 MODEL = "translategemma:4b"
@@ -232,6 +232,19 @@ class Ollama:
         return self.folder / "ollama.exe"
 
     @property
+    def model_override(self):
+        storage = model_storage()
+        return storage / "ollama-models" if storage is not None else None
+
+    @property
+    def models(self):
+        if self.model_override is not None:
+            return self.model_override
+        if directory := os.environ.get("OLLAMA_MODELS"):
+            return Path(directory)
+        return Path.home() / ".ollama" / "models"
+
+    @property
     def users(self):
         return data_dir() / "ollama-users"
 
@@ -261,24 +274,35 @@ class Ollama:
                 alive = True
         return alive
 
-    def adopt(self, host):
-        """Remembers a server another window started, so this window can stop it when it is the last."""
+    def managed_server(self):
+        """Returns the app-owned server and its model override, including servers from older versions."""
         try:
             server = json.loads(self.owner.read_text(encoding="utf-8"))
-            pid = int(server["pid"])
-            if server.get("host") == host and process_path(pid) == os.path.normcase(str(server.get("path"))):
-                self.server = (host, pid, server["path"])
+            host, pid, path = server["host"], int(server["pid"]), server["path"]
+            if host in HOSTS and process_path(pid) == os.path.normcase(path):
+                models = Path(server["models"]) if server.get("models") else None
+                return (host, pid, path), models
         except (OSError, ValueError, KeyError, TypeError):
             pass
+        return None, None
 
     def running(self):
-        for host in HOSTS:
-            version = probe(host)
-            if supports(version):
+        server, models = self.managed_server()
+        if server is not None and models == self.model_override:
+            host = server[0]
+            if supports(version := probe(host)):
+                self.server = server
                 self.url = f"http://{host}"
                 self.version = version
-                self.adopt(host)
                 return version
+        if self.model_override is None:
+            for host in HOSTS:
+                if server is not None and host == server[0]:
+                    continue
+                if supports(version := probe(host)):
+                    self.url = f"http://{host}"
+                    self.version = version
+                    return version
         return None
 
     def find_binary(self):
@@ -304,12 +328,13 @@ class Ollama:
             return ()
 
     def install(self, progress, cancel):
-        need = OLLAMA_BYTES + MODEL_BYTES + GB
+        # This volume holds the archive and the extracted runtime. Check the model volume separately.
+        need = 2 * OLLAMA_BYTES + GB
         free = disk_free(data_dir())
         if free < need:
             raise TranslatorUnavailable(
-                f"Ổ đĩa còn {free / GB:.1f} GB, cần khoảng {need / GB:.1f} GB cho Ollama và mô hình "
-                "TranslateGemma. Hãy giải phóng chỗ hoặc chọn M2M100."
+                f"Ổ đĩa chứa dữ liệu ứng dụng còn {free / GB:.1f} GB, cần khoảng {need / GB:.1f} GB "
+                "để cài Ollama. Hãy giải phóng chỗ hoặc chọn M2M100."
             )
         archive = data_dir() / "downloads" / OLLAMA_FILE
         if archive.is_file() and file_digest(archive) != OLLAMA_SHA256:
@@ -346,6 +371,15 @@ class Ollama:
         announce(progress, "Đang khởi động Ollama…")
         self.url = f"http://{host}"
         environment = {**os.environ, "OLLAMA_HOST": host, "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1"}
+        override = self.model_override
+        if override is not None:
+            try:
+                override.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                raise TranslatorUnavailable(
+                    f"Không mở được thư mục model AI. Hãy kiểm tra ổ đĩa và quyền ghi.\n{override}"
+                ) from error
+            environment["OLLAMA_MODELS"] = str(override)
         # os.add_dll_directory() in the app does not reach child processes: hand Ollama the bundled
         # Visual C++ Runtime through PATH so it also starts on a clean PC.
         runtime = vc_runtime_dir()
@@ -379,9 +413,13 @@ class Ollama:
                 self.version = version
                 self.server = (host, self.process.pid, str(binary))
                 temporary = self.owner.with_suffix(f".{os.getpid()}.tmp")
-                temporary.write_text(
-                    json.dumps({"host": host, "pid": self.process.pid, "path": str(binary)}), encoding="utf-8"
-                )
+                owner = {
+                    "host": host,
+                    "pid": self.process.pid,
+                    "path": str(binary),
+                    "models": str(override) if override is not None else None,
+                }
+                temporary.write_text(json.dumps(owner), encoding="utf-8")
                 temporary.replace(self.owner)
                 LOG.info("Ollama %s listening on %s", version, host)
                 return version
@@ -403,6 +441,11 @@ class Ollama:
             found = self.running()
             if found:
                 return found
+            server, _ = self.managed_server()
+            if server is not None:
+                raise TranslatorUnavailable(
+                    "Ollama của VideoVietDub vẫn đang chạy. Hãy đóng tất cả cửa sổ VideoVietDub rồi mở lại."
+                )
             binary = self.find_binary()
             if binary is None or not supports(self.binary_version(binary)):
                 binary = self.install(progress, cancel)
@@ -434,7 +477,7 @@ class Ollama:
         """The last window to close stops a server this app started; the user's own server is left alone."""
         try:
             if not self.others_alive():
-                server = self.server
+                server = self.server or self.managed_server()[0]
                 if self.process is not None and self.process.poll() is None:
                     self.stop()
                 elif server is not None:
@@ -499,7 +542,11 @@ class Ollama:
     def ensure_model(self, progress, cancel):
         shown = self.model_present()
         if shown is None:
-            free = disk_free(Path.home())
+            folder = self.models
+            # Ollama creates its default model directory on first pull.
+            while not folder.exists() and folder != folder.parent:
+                folder = folder.parent
+            free = disk_free(folder)
             if free < MODEL_BYTES:
                 raise TranslatorUnavailable(
                     f"Ổ đĩa còn {free / GB:.1f} GB, cần khoảng {MODEL_BYTES / GB:.1f} GB cho mô hình "
@@ -546,16 +593,7 @@ def pending_downloads():
     if running is not None:
         present = OLLAMA.model_present() is not None
     else:
-        present = (
-            Path.home()
-            / ".ollama"
-            / "models"
-            / "manifests"
-            / "registry.ollama.ai"
-            / "library"
-            / "translategemma"
-            / "4b"
-        ).is_file()
+        present = (OLLAMA.models / "manifests" / "registry.ollama.ai" / "library" / "translategemma" / "4b").is_file()
     if not present:
         items.append(f"mô hình {LABEL} (~3.3 GB)")
     return items

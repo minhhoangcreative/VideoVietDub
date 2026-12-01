@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryFile
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QDialog
@@ -696,6 +697,10 @@ class Studio(QObject):
         try:
             for folder in (settings.workspace, settings.output):
                 folder.mkdir(parents=True, exist_ok=True)
+            if settings.models is not None and settings.models != previous.models:
+                settings.models.mkdir(parents=True, exist_ok=True)
+                with TemporaryFile(dir=settings.models):
+                    pass
             settings.save()
         except OSError:
             LOG.exception("Could not save folder settings")
@@ -705,6 +710,8 @@ class Studio(QObject):
             self.export_dir = None
             self.export_page.clear_output()
         self.folders = settings
+        if settings.models != previous.models:
+            prompts.info(self.window, "Đã lưu. Hãy đóng tất cả cửa sổ VideoVietDub rồi mở lại để đổi nơi lưu model AI.")
 
     def open_results(self):
         folder = self.export_dir if self.export_dir is not None and self.export_dir.is_dir() else self.folders.output

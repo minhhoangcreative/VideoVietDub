@@ -15,7 +15,7 @@ from time import monotonic
 
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.locking import FileLock
-from videovietdub.runtime.paths import SRC_DIR, data_dir
+from videovietdub.runtime.paths import SRC_DIR, data_dir, model_storage
 from videovietdub.tts.base import TTSProvider, Voice
 
 LOG = logging.getLogger(__name__)
@@ -143,8 +143,8 @@ class VieNeuProcess:
             return
         self.close()
         python = vieneu_python(report, cancel)
-        cache = data_dir() / "vieneu-hf"
-        cache.mkdir(exist_ok=True)
+        cache = (model_storage() or data_dir()) / "vieneu-hf"
+        cache.mkdir(parents=True, exist_ok=True)
         ready = cache / f".{mode}-{SDK_VERSION}.ready"
         env = {
             **os.environ,

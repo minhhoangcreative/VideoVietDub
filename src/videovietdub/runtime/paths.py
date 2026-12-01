@@ -24,8 +24,17 @@ def data_dir():
     return app_data_folder()
 
 
+@lru_cache(maxsize=1)
+def model_storage():
+    """The model folder selected when this app process started, or None for the default locations."""
+    from videovietdub.settings.folders import FolderSettings
+
+    return FolderSettings.load().models
+
+
 def reset_data_dir():
     data_dir.cache_clear()
+    model_storage.cache_clear()
 
 
 def vc_runtime_dir():

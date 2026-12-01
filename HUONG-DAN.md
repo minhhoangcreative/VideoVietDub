@@ -91,6 +91,17 @@ Trang **Duyệt bản dịch** chia đôi ngang: bảng lời thoại bên trái
 
 - **Thư mục làm việc** chứa video nguồn, bản nháp và âm thanh trung gian. Đổi thư mục sẽ áp dụng cho các dự án mới. Các dự án cũ vẫn xuất hiện trong **Mở dự án** và dùng thư mục hiện có của chúng.
 - **Thư mục xuất MP3/MP4** mặc định là **LongTiengViet-Ket-Qua** trên Desktop. Mỗi lần xuất tạo một thư mục con chứa hai tệp. Bạn có thể đổi nơi lưu bất cứ lúc nào trong **Cài đặt** khi ứng dụng đang rảnh.
+- **Thư mục model AI** cho phép chọn một ổ còn chỗ trống cho Whisper, M2M100, Piper, VieNeu và TranslateGemma. Trong **Cài đặt**, bấm **Chọn…** ở dòng này, lưu rồi đóng tất cả cửa sổ VideoVietDub và mở lại. **Dùng mặc định** khôi phục các đường dẫn mặc định cho những lần chạy tiếp theo.
+
+Các model đã tải vẫn nằm ở thư mục cũ. Để dùng lại, đóng VideoVietDub và chép các thư mục sau vào nơi mới trước khi mở ứng dụng.
+
+| Model | Thư mục mặc định | Thư mục con trong nơi mới |
+| --- | --- | --- |
+| Whisper, M2M100, Piper | `models` trong thư mục dữ liệu ứng dụng | `models` |
+| VieNeu | `vieneu-hf` trong thư mục dữ liệu ứng dụng | `vieneu-hf` |
+| TranslateGemma | `%USERPROFILE%\.ollama\models`, hoặc thư mục `OLLAMA_MODELS` nếu đã cấu hình | `ollama-models` |
+
+Nếu đổi giữa hai nơi lưu đã chọn, chép các thư mục con tương ứng từ nơi cũ. Khi chọn một nơi lưu riêng, VideoVietDub chạy Ollama với kho model đã chọn. Bộ cài Ollama và môi trường Python của VieNeu nằm trong thư mục dữ liệu ứng dụng.
 
 ## Âm thanh và dữ liệu
 
@@ -99,12 +110,12 @@ Trang **Duyệt bản dịch** chia đôi ngang: bảng lời thoại bên trái
 - Chép lời và dịch chạy trên máy sau khi tải mô hình. **Hoài Mỹ** và **Nam Minh** gửi lời cần đọc tới dịch vụ Microsoft Edge khi bạn xác nhận xuất. Nếu Edge bị ngắt kết nối, ứng dụng giữ các câu đã tạo và thử lại từng câu. [Edge TTS](https://github.com/rany2/edge-tts)
 - **Piper (trên máy)** tạo một giọng Việt riêng sau khi tải mô hình khoảng 63 MB. Có thể dùng giọng này khi Edge gặp lỗi hoặc khi không có Internet. [Piper](https://github.com/OHF-Voice/piper1-gpl) · [Mô hình VAIS 1000](https://huggingface.co/rhasspy/piper-voices/blob/320d5f7f7751a17ef6512d5c23863056c6a11c0f/vi/vi_VN/vais1000/medium/MODEL_CARD)
 - **VieNeu-TTS v3 Turbo** là lựa chọn mặc định cho dự án mới khi chưa lưu một lựa chọn khác. **v3 Nano** có mô hình nhẹ hơn và tốc độ cao hơn, phù hợp khi Turbo chạy chậm. Giọng dựng sẵn được lấy từ API SDK. Ứng dụng chạy ONNX Runtime trên CPU, dùng giọng dựng sẵn và tải mô hình chính thức khi cần. [SDK VieNeu](https://docs.vieneu.io/docs/sdk/standard-mode/) · [Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) · [Nano](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano)
-- Lần đầu dùng VieNeu, ứng dụng cài `vieneu==3.8.5` và `onnxruntime==1.32.0` trong môi trường `vieneu-3.8.5` riêng. Cache mô hình nằm ở `vieneu-hf` trong thư mục dữ liệu. Nếu VieNeu gặp lỗi, có thể chọn **Microsoft Edge TTS** hoặc **Piper TTS**. Nhật ký VieNeu nằm ở `vieneu.log`.
+- Lần đầu dùng VieNeu, ứng dụng cài `vieneu==3.8.5` và `onnxruntime==1.32.0` trong môi trường `vieneu-3.8.5` riêng. Cache mô hình nằm ở `vieneu-hf` trong thư mục model AI đã chọn hoặc thư mục dữ liệu mặc định. Nếu VieNeu gặp lỗi, có thể chọn **Microsoft Edge TTS** hoặc **Piper TTS**. Nhật ký VieNeu nằm ở `vieneu.log`.
 - Âm thanh được dùng lại theo bộ tạo giọng, giọng và câu chữ. **Tạo lại giọng** chỉ đổi bản đọc của đoạn đang chọn. **Hủy tác vụ** giữ bản dịch và các đoạn đã tạo. Trong lúc Piper đọc một câu, yêu cầu hủy có hiệu lực khi câu kết thúc.
 - Trong ô sửa tiếng Việt, đặt **Tốc độ dự án** cho toàn bộ lời thoại và chọn tốc độ riêng ở **Đoạn** khi cần. Chọn **Theo dự án** để dùng lại tốc độ chung. Các mức từ 0,75× đến 2× được lưu trong bản nháp. Nghe thử dùng tốc độ đã đặt và kết quả kiểm tra hiển thị tốc độ dùng để xếp lời vào khung.
 - Khi chọn một đoạn, **Khoảng lặng sau** hiển thị thời gian từ cuối đoạn đó đến mốc bắt đầu đoạn kế tiếp, hoặc đến hết video. Câu dài chỉ mượn phần cần dùng trong khoảng này. Nếu vẫn thiếu thời gian, ứng dụng có thể mượn tối đa 0,45 giây phía trước rồi tăng tốc tối đa 2×. Nếu câu vẫn chưa vừa, ứng dụng báo mốc cần rút gọn, ví dụ `04:48.7`. Bản xuất Turbo giữ âm thanh 48 kHz. Các đoạn giọng được cân bằng âm lượng trước khi ghép.
 - Bấm **Kiểm tra độ dài** để kiểm tra toàn bộ bản dịch trước khi xuất. Danh sách cho thấy thời lượng đọc ở 1×, khung có thể dùng và tốc độ dự kiến. Các đoạn cần chỉnh hiện màu đỏ ở đầu danh sách. Bấm đúp vào dòng đỏ để mở đúng đoạn, rồi kiểm tra lại sau khi sửa. Âm thanh tạo trong lúc kiểm tra được dùng lại khi xuất nếu bạn giữ nguyên câu chữ và giọng.
-- Thư mục làm việc mặc định là `%LOCALAPPDATA%\LongTiengViet\projects` trên bản Desktop đã cài, hoặc `%LOCALAPPDATA%\LongTiengViet-Windows\data\projects` trên máy mới. Nếu thư mục cá nhân có chữ không thuộc bảng mã hệ thống, ví dụ tên người dùng tiếng Việt trên Windows tiếng Anh, bộ cài dùng `C:\ProgramData\LongTiengViet-Windows\data\projects` để công cụ nén của Windows đọc được đường dẫn. Mô hình, cài đặt và `app.log` vẫn nằm trong thư mục dữ liệu của ứng dụng. Gói ZIP chỉ chứa ứng dụng, trình cài đặt và bộ Visual C++ Runtime.
+- Thư mục làm việc mặc định là `%LOCALAPPDATA%\LongTiengViet\projects` trên bản Desktop đã cài, hoặc `%LOCALAPPDATA%\LongTiengViet-Windows\data\projects` trên máy mới. Nếu thư mục cá nhân có chữ không thuộc bảng mã hệ thống, ví dụ tên người dùng tiếng Việt trên Windows tiếng Anh, bộ cài dùng `C:\ProgramData\LongTiengViet-Windows\data\projects` để công cụ nén của Windows đọc được đường dẫn. Cài đặt và `app.log` nằm trong thư mục dữ liệu của ứng dụng. Gói ZIP chỉ chứa ứng dụng, trình cài đặt và bộ Visual C++ Runtime.
 - YouTube có thể giới hạn tải theo video hoặc mạng. Nếu một link gặp lỗi, dùng tệp video trên máy hoặc đóng bản ứng dụng này, chạy `--update-youtube` rồi mở lại.
 
 ## Thành phần

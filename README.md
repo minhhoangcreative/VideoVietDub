@@ -22,7 +22,7 @@ cd VideoVietDub
 2. Kiểm tra lời gốc và sửa bản dịch tiếng Việt theo từng đoạn. Ứng dụng tự lưu bản nháp.
 3. Chọn giọng, nghe mẫu và chỉnh tốc độ đọc cho cả dự án hoặc từng đoạn, tối đa **2×**.
 4. Bấm **Kiểm tra độ dài** để xem các đoạn cần rút gọn. Bấm đúp một dòng trong báo cáo để mở đúng đoạn.
-5. Bấm **Chốt bản dịch và xuất…**, rồi mở thư mục kết quả để lấy MP3 và MP4. Bạn có thể đổi thư mục làm việc và thư mục xuất trong **Cài đặt**.
+5. Bấm **Chốt bản dịch và xuất…**, rồi mở thư mục kết quả để lấy MP3 và MP4. Bạn có thể chọn thư mục làm việc, thư mục xuất và thư mục model AI trong **Cài đặt**.
 
 ## Nhận diện, dịch và tạo giọng
 
@@ -48,7 +48,7 @@ Máy build cần **Git** và **Inno Setup 6**. Chạy các lệnh dưới đây 
 
 Lệnh đầu tạo `VideoVietDub-Setup.exe` trên Desktop. Lệnh thứ hai tạo ZIP chứa bộ cài và xác minh SHA-256 của tệp bên trong. Nếu bộ cài nằm ở thư mục khác, chọn tệp trong hộp thoại hoặc kéo tệp `.exe` thả lên `Dong-Goi-Zip.cmd`.
 
-Để cập nhật ứng dụng, đóng VideoVietDub rồi cài đè bằng bộ cài mới vào cùng thư mục. Dự án, cài đặt và mô hình được lưu riêng trong thư mục dữ liệu.
+Để cập nhật ứng dụng, đóng VideoVietDub rồi cài đè bằng bộ cài mới vào cùng thư mục. Dự án, cài đặt và mô hình được lưu riêng với thư mục cài ứng dụng.
 
 ## Cấu trúc dự án
 

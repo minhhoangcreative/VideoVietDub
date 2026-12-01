@@ -21,7 +21,7 @@ def heading_texts(dialog):
     return [label.text() for label in dialog.findChildren(QLabel) if label.text()]
 
 
-# --- Settings (folder tab; the Storage tab arrives in M3) --------------------------------------------------
+# --- Settings --------------------------------------------------
 
 
 def test_settings_dialog_shows_current_folders(qtbot, tmp_path):
@@ -29,9 +29,11 @@ def test_settings_dialog_shows_current_folders(qtbot, tmp_path):
     dialog = SettingsDialog(folders)
     qtbot.addWidget(dialog)
     assert dialog.windowTitle() == "Cài đặt" and dialog.isModal()
-    assert [entry.text() for entry in dialog.entries] == [str(tmp_path / "ws"), str(tmp_path / "out")]
+    assert [entry.text() for entry in dialog.entries] == [str(tmp_path / "ws"), str(tmp_path / "out"), ""]
+    assert dialog.entries[2].placeholderText() == "Mặc định"
     assert all(entry.isReadOnly() for entry in dialog.entries)
-    assert set(buttons(dialog)) == {"Chọn…", "Hủy", "Lưu cài đặt"}
+    assert set(buttons(dialog)) == {"Chọn…", "Dùng mặc định", "Hủy", "Lưu cài đặt"}
+    assert not buttons(dialog)["Dùng mặc định"].isEnabled()
     assert buttons(dialog)["Lưu cài đặt"].property("kind") == "primary"
     assert "Cài đặt" in heading_texts(dialog)
 
@@ -46,7 +48,12 @@ def test_settings_dialog_choose_and_result(qtbot, tmp_path, monkeypatch):
     )
     [button for button in dialog.findChildren(QPushButton) if button.text() == "Chọn…"][0].click()
     assert chosen == ["Thư mục làm việc"] and dialog.entries[0].text() == str(tmp_path / "new")
-    assert dialog.result_settings() == folders.change(tmp_path / "new", tmp_path / "out")
+    model_button = [button for button in dialog.findChildren(QPushButton) if button.text() == "Chọn…"][2]
+    model_button.click()
+    assert chosen[-1] == "Thư mục model AI"
+    assert dialog.result_settings() == folders.change(tmp_path / "new", tmp_path / "out", tmp_path / "new")
+    buttons(dialog)["Dùng mặc định"].click()
+    assert dialog.result_settings() == folders.change(tmp_path / "new", tmp_path / "out", None)
 
 
 def test_settings_dialog_buttons_close(qtbot, tmp_path):

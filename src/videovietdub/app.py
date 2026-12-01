@@ -13,6 +13,7 @@ import os  # noqa: E402
 import sys  # noqa: E402
 
 from videovietdub.runtime import data_dir, setup_logging  # noqa: E402
+from videovietdub.runtime.paths import model_storage  # noqa: E402
 
 LOG = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ def main():
     offset = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 0
     setup_logging(data_dir() / "app.log")
     prepare_streams()
+    model_storage()
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")

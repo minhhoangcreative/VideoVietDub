@@ -560,8 +560,10 @@ def test_open_recent_without_projects(studio, monkeypatch):
 
 
 def test_open_settings_applies_folders(studio, tmp_path, monkeypatch):
-    workspace, output = tmp_path / "ws", tmp_path / "out"
-    chosen = studio.folders.change(workspace, output)
+    workspace, output, models = tmp_path / "ws", tmp_path / "out", tmp_path / "AI"
+    chosen = studio.folders.change(workspace, output, models)
+    messages = []
+    monkeypatch.setattr(prompts, "info", lambda parent, message: messages.append(message))
     monkeypatch.setattr(
         studio_module,
         "SettingsDialog",
@@ -569,8 +571,10 @@ def test_open_settings_applies_folders(studio, tmp_path, monkeypatch):
     )
     studio.open_settings()
     assert studio.folders == chosen
-    assert workspace.is_dir() and output.is_dir()
-    assert json.loads((data_dir() / "folders.json").read_text(encoding="utf-8"))["output"] == str(output)
+    assert workspace.is_dir() and output.is_dir() and models.is_dir()
+    settings = json.loads((data_dir() / "folders.json").read_text(encoding="utf-8"))
+    assert settings["output"] == str(output) and settings["models"] == str(models)
+    assert len(messages) == 1 and "mở lại" in messages[0]
 
 
 def test_open_new_window_spawns_the_module(studio, monkeypatch):

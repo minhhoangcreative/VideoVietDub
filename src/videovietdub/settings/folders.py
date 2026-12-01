@@ -36,6 +36,7 @@ class FolderSettings:
     workspace: Path
     output: Path
     previous_workspaces: tuple[Path, ...] = ()
+    models: Path | None = None
 
     @classmethod
     def load(cls):
@@ -46,6 +47,7 @@ class FolderSettings:
                 saved_path(data["workspace"]),
                 saved_path(data["output"]),
                 tuple(saved_path(folder) for folder in data.get("previous_workspaces", [])),
+                saved_path(data["models"]) if data.get("models") else None,
             )
         except FileNotFoundError:
             pass
@@ -53,10 +55,10 @@ class FolderSettings:
             LOG.warning("Could not load folder settings. Using defaults.", exc_info=True)
         return cls(data_dir() / "projects", desktop_folder() / "LongTiengViet-Ket-Qua")
 
-    def change(self, workspace, output):
+    def change(self, workspace, output, models):
         history = (self.workspace, *self.previous_workspaces)
         return FolderSettings(
-            workspace, output, tuple(folder for folder in dict.fromkeys(history) if folder != workspace)
+            workspace, output, tuple(folder for folder in dict.fromkeys(history) if folder != workspace), models
         )
 
     def save(self):
@@ -66,6 +68,7 @@ class FolderSettings:
             "workspace": str(self.workspace),
             "output": str(self.output),
             "previous_workspaces": [str(folder) for folder in self.previous_workspaces],
+            "models": str(self.models) if self.models is not None else None,
         }
         try:
             temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
