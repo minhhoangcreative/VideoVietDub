@@ -14,7 +14,7 @@ $keep = @(
     'src/videovietdub/tts/vieneu_worker.py'
 )
 # Development-only files stay out of the ZIP; everything else git tracks is shipped.
-$skip = '^(tests/|\.github/|installer/)|^(\.gitattributes|\.gitignore|pyproject\.toml|Dong-Goi-Zip\.(ps1|cmd)|Xay-Dung-Setup\.(ps1|cmd)|assets/)'
+$skip = '^(tests/|\.github/|installer/|docs/|tools/)|^(\.gitattributes|\.gitignore|pyproject\.toml|Dong-Goi-Zip\.(ps1|cmd)|Xay-Dung-Setup\.(ps1|cmd)|assets/)'
 $runtimeDlls = @(
     'concrt140.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
     'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'

@@ -137,7 +137,7 @@ class ReviewPage(StepPage):
 
     def resize_columns(self, project):
         header = self.table.horizontalHeader()
-        header.resizeSection(0, text_width(self, "000:00.0", 60))
+        header.resizeSection(0, text_width(self, "000:00.0", 96))
         width = theme.px(self, 240)
         if project is not None:
             measure = QFontMetrics(self.table.font())

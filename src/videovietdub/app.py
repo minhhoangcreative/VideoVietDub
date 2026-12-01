@@ -46,15 +46,20 @@ def main():
 
     from PySide6.QtWidgets import QApplication
 
-    from videovietdub.ui import theme
+    from videovietdub.ui import branding, theme
     from videovietdub.ui.mainwindow import MainWindow
     from videovietdub.ui.studio import Studio
 
+    branding.set_app_user_model_id()
     install_qt_message_handler()
     application = QApplication(sys.argv)
-    application.setApplicationName("Lồng tiếng Việt")
+    application.setApplicationName(branding.APP_NAME)
+    application.setApplicationDisplayName(branding.APP_NAME)
+    application.setOrganizationName("VideoVietDub")
+    application.setWindowIcon(branding.app_icon())
     theme.apply_theme(application)
     window = MainWindow(offset)
+    window.setWindowIcon(branding.app_icon())
     Studio(window)
     window.show()
     return application.exec()

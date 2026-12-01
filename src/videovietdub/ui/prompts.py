@@ -40,6 +40,14 @@ def ask_yes_no_cancel(parent: QWidget, text, title=APP_TITLE) -> bool | None:
     return {QMessageBox.Yes: True, QMessageBox.No: False}.get(choice)
 
 
+def ask_text(parent: QWidget, title, text, default="") -> str:
+    """A single-line input dialog; returns "" when cancelled."""
+    from PySide6.QtWidgets import QInputDialog
+
+    value, accepted = QInputDialog.getText(parent, title, text, text=default)
+    return value if accepted else ""
+
+
 def choose_video(parent: QWidget) -> str:
     options = QFileDialog.Options() if not _offscreen() else QFileDialog.DontUseNativeDialog
     path, _ = QFileDialog.getOpenFileName(

@@ -14,12 +14,18 @@ EMPTY_TEXT = "Chưa có dự án. Dán link ở trang Nguồn video rồi bấm 
 GO_TO_SOURCE = "Đến Nguồn video"
 
 
+def language_display_name(code):
+    """ "Tiếng Anh" rather than langcodes' all-lowercase "Tiếng anh"."""
+    from langcodes import Language
+
+    name = Language.get(code).display_name("vi")
+    return name[:1].upper() + name[1:] if name else code
+
+
 def language_name(code):
     if not code:
         return "Chưa nhận diện"
-    from langcodes import Language
-
-    return Language.get(code).display_name("vi").capitalize()
+    return language_display_name(code)
 
 
 class _StatusPage(StepPage):

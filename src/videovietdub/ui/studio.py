@@ -40,10 +40,11 @@ from videovietdub.ui.mainwindow import MainWindow
 from videovietdub.ui.pages.export import ExportPage
 from videovietdub.ui.pages.review import ReviewPage
 from videovietdub.ui.pages.source import SourcePage
-from videovietdub.ui.pages.transcribe import TranscribePage, TranslatePage
+from videovietdub.ui.pages.transcribe import TranscribePage, TranslatePage, language_display_name
 from videovietdub.ui.pages.voice import VOICE_HINT, VoicePage
 from videovietdub.ui.project_session import ProjectSession
-from videovietdub.ui.state import StepId, UiState, stage_states
+from videovietdub.ui.projectheader import metadata_html
+from videovietdub.ui.state import StepId, UiState, merge_states, project_step_states, stage_states
 from videovietdub.ui.tasks import TaskRunner
 
 LOG = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ class Studio(QObject):
         self.current_callback = None
         self.interrupted_project = None
         self.notes = []
+        self.review_confirmed = False  # the user pressed "Chốt bản dịch" for the current translation
+        self.clips_ready = False  # every clip for the current provider/voice/text has been generated
         self.stage = ""
         self.stage_state = ""
         self.operation = None
@@ -104,7 +107,9 @@ class Studio(QObject):
         self.voice_page.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[self.provider_key].label)
         self.refresh_voices()
         self.window.show_page(StepId.SOURCE)
-        self.show_progress(Progress("", "Sẵn sàng", detail="Dán link YouTube hoặc chọn video trên máy."), "idle")
+        self.show_progress(
+            Progress("", "Sẵn sàng", detail="Dán liên kết video hoặc chọn video có sẵn trên máy để bắt đầu."), "idle"
+        )
         self.controls()
         self.elapsed_timer = QTimer(self)
         self.elapsed_timer.setInterval(250)
@@ -147,6 +152,8 @@ class Studio(QObject):
         window.recent_button.clicked.connect(self.open_recent)
         window.settings_button.clicked.connect(self.open_settings)
         window.activity.cancel_clicked.connect(self.cancel_task)
+        window.activity.navigate.connect(self.show_page)
+        window.project_header.rename_requested.connect(self.rename_project)
         runner = self.runner
         runner.progress.connect(self.on_progress)
         runner.done.connect(self.on_done)
@@ -191,11 +198,23 @@ class Studio(QObject):
         self.translate.show_project(project, self.notes)
         self.export_page.show_project(project, PROVIDERS[project.provider_key].label if project is not None else "")
 
+    def data_states(self):
+        """Steps completed because the project's data says so (see ui.state.project_step_states)."""
+        return project_step_states(
+            self.session.project,
+            clips_ready=self.clips_ready,
+            export_dir=self.export_dir,
+            review_confirmed=self.review_confirmed,
+        )
+
+    def refresh_steps(self):
+        self.window.sidebar.set_states(merge_states(stage_states(self.stage, self.stage_state), self.data_states()))
+
     def show_progress(self, update, state="running"):
         if update.stage != "preview" and (update.stage, state) != (self.stage, self.stage_state):
             self.stage, self.stage_state = update.stage, state
-            self.window.sidebar.set_states(stage_states(update.stage, state))
-        self.window.activity.show(update, state)
+            self.refresh_steps()
+        self.window.activity.show_progress(update, state)
 
     def update_elapsed(self):
         self.window.activity.set_elapsed(self.runner.elapsed_text() if self.runner.busy else "")
@@ -205,6 +224,9 @@ class Studio(QObject):
     def on_project_changed(self, project):
         self.review.set_project(project)
         self.selected = None
+        self.review_confirmed = False
+        self.clips_ready = False
+        self.export_dir = None
         key = project.provider_key if project.provider_key in PROVIDERS else "edge"
         self.select_provider(key, project.voice)
         self.window.set_project_title(project.title)
@@ -226,6 +248,7 @@ class Studio(QObject):
                     else None
                 ),
             )
+        self.refresh_steps()
         self.controls()
 
     def show_project(self, project):
@@ -241,15 +264,23 @@ class Studio(QObject):
             return
         name = "Chưa nhận diện"
         if project.language:
-            from langcodes import Language
-
-            name = Language.get(project.language).display_name("vi").capitalize()
-            name = f"{name} ({project.language}, {project.confidence:.0%})"
+            name = f"{language_display_name(project.language)} ({project.language}, {project.confidence:.0%})"
         pending = sum(part.vietnamese is None for part in project.segments)
-        suffix = f"  ·  {pending} đoạn chưa có bản dịch" if pending else ""
         self.window.set_metadata(
-            f"Ngôn ngữ chính: {name}  ·  {format_timestamp(project.duration)}  ·  {len(project.segments)} đoạn{suffix}"
+            metadata_html(name, format_timestamp(project.duration), len(project.segments), pending)
         )
+
+    def rename_project(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        title = prompts.ask_text(self.window, "Đổi tên dự án", "Tên hiển thị của dự án:", project.title)
+        if not title or not title.strip() or title.strip() == project.title:
+            return
+        project.title = title.strip()
+        self.session.request_save()
+        self.window.set_project_title(project.title)
+        self.refresh_summaries()
 
     def select_part(self, index):
         if self.runner.busy or index is None or index == self.selected:
@@ -280,6 +311,10 @@ class Studio(QObject):
     def on_segment_changed(self, row):
         self.review.model.refresh_row(row)
         self.update_metadata()
+        # An edit after confirmation needs a fresh review, and its clip must be generated again.
+        self.review_confirmed = False
+        self.clips_ready = False
+        self.refresh_steps()
 
     def update_part(self):
         if self.stage == "export" or (
@@ -398,6 +433,9 @@ class Studio(QObject):
             project.tts_provider = key
             project.voice = voice
             self.session.request_save()
+            # Another voice means every clip has to be generated again.
+            self.clips_ready = False
+            self.refresh_steps()
             if self.stage == "export":
                 self.show_review()
 
@@ -511,8 +549,10 @@ class Studio(QObject):
         try:
             url = youtube_url(url)
         except PipelineError as error:
+            self.source.set_error(str(error))
             prompts.warning(self.window, str(error))
             return
+        self.source.set_error("")
         self.start_project(url, False)
 
     def start_local(self):
@@ -772,6 +812,9 @@ class Studio(QObject):
 
         def done(results):
             errors = sum(bool(result.error) for result in results)
+            # The check generated every clip; the voice step is complete only when all of them fit.
+            self.clips_ready = self.session.project is project and not errors
+            self.refresh_steps()
             self.show_progress(
                 Progress("preview", "Đã kiểm tra độ dài", detail=f"{errors}/{len(results)} đoạn cần chỉnh."), "idle"
             )
@@ -815,6 +858,9 @@ class Studio(QObject):
             f"âm thanh gốc.\n\nLưu vào\n{folder}",
         ):
             return
+        # Confirming the translation for export is what marks the review step as complete.
+        self.review_confirmed = True
+        self.refresh_steps()
 
         def task(progress, cancel):
             try:
@@ -827,6 +873,8 @@ class Studio(QObject):
 
         def done(result):
             self.export_dir, fast = result
+            self.clips_ready = True
+            self.refresh_steps()
             self.show_progress(
                 Progress("export", "Đã xuất MP3 và MP4 tiếng Việt", 1, "Hai tệp đã sẵn sàng trong thư mục kết quả."),
                 "done",

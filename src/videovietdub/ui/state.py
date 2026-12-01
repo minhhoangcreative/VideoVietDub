@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from videovietdub.core import Project
 
@@ -105,3 +106,63 @@ class UiState:
     @property
     def retry_ready(self):
         return self.project is not None and self.pending and not self.busy
+
+
+OUTPUT_FILES = ("Tieng Viet.mp3", "Tieng Viet.mp4")
+
+
+def output_is_valid(folder):
+    """An export folder counts as done only when both files exist and are non-empty."""
+    if folder is None:
+        return False
+    return all((Path(folder) / name).is_file() and (Path(folder) / name).stat().st_size > 0 for name in OUTPUT_FILES)
+
+
+def project_step_states(project, *, clips_ready=False, export_dir=None, review_confirmed=False):
+    """Steps completed according to the project's *data*, independent of which task ran last.
+
+    - Chép lời: segments exist.
+    - Dịch: every segment has a translation (possibly a blank "skipped" one).
+    - Duyệt bản dịch: the user confirmed the translation for export ("chốt bản dịch"); translations merely
+      existing, or passing the timing check, do not count.
+    - Tạo giọng: every clip for the current provider/voice/text has been generated.
+    - Xuất tệp: the export folder holds a non-empty MP3 and MP4.
+    """
+    states = {}
+    if project is None or not project.segments:
+        return states
+    states[StepId.TRANSCRIBE] = StepState.DONE
+    if all(part.vietnamese is not None for part in project.segments):
+        states[StepId.TRANSLATE] = StepState.DONE
+    if review_confirmed:
+        states[StepId.REVIEW] = StepState.DONE
+    if clips_ready:
+        states[StepId.VOICE] = StepState.DONE
+    if output_is_valid(export_dir):
+        states[StepId.EXPORT] = StepState.DONE
+    return states
+
+
+DATA_STEPS = (StepId.TRANSCRIBE, StepId.TRANSLATE, StepId.REVIEW, StepId.VOICE, StepId.EXPORT)
+
+
+def merge_states(pipeline, data):
+    """Combine pipeline states (what is running / waiting / failed) with data-derived completion.
+
+    A step that is running, waiting for the user or failed always shows that. Otherwise, once a project is
+    loaded, the five data-governed steps are complete only when the project data says so: the pipeline
+    having moved on (e.g. an export finished) must not keep "Duyệt bản dịch" green after a later edit.
+    Without a project (fresh window, download in progress) the pipeline states stand on their own.
+    """
+    if not data:
+        return dict(pipeline)
+    merged = {}
+    for step in STAGE_ORDER:
+        state = pipeline.get(step, StepState.IDLE)
+        if state in (StepState.RUNNING, StepState.WAITING, StepState.ERROR):
+            merged[step] = state
+        elif step in DATA_STEPS:
+            merged[step] = StepState.DONE if data.get(step) == StepState.DONE else StepState.IDLE
+        else:
+            merged[step] = state
+    return merged

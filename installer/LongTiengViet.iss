@@ -31,8 +31,8 @@ ArchitecturesAllowed=x64os
 MinVersion=10.0
 OutputDir={#OutputDir}
 OutputBaseFilename=VideoVietDub-Setup
-SetupIconFile={#BuildRoot}\app\VideoVietDub.ico
-UninstallDisplayIcon={app}\VideoVietDub.ico
+SetupIconFile={#BuildRoot}\app\app_icon.ico
+UninstallDisplayIcon={app}\app_icon.ico
 UninstallDisplayName=VideoVietDub
 ; Around 500 MB of binaries (Python, PySide6, Node, wheels): solid LZMA2 keeps the download small.
 Compression=lzma2/max
@@ -90,8 +90,8 @@ Source: "{#BuildRoot}\wheels\*"; DestDir: "{app}\wheels"; Flags: ignoreversion r
 [Icons]
 ; pythonw launches the Qt GUI without a console window; -X utf8 replaces the PYTHONUTF8 the ZIP launcher sets,
 ; -B keeps __pycache__ out of src\. The package is found through the .pth file setup_offline.py writes.
-Name: "{group}\VideoVietDub"; Filename: "{code:GetDataDir}\venv\Scripts\pythonw.exe"; Parameters: "-X utf8 -B -m videovietdub"; WorkingDir: "{app}"; IconFilename: "{app}\VideoVietDub.ico"
-Name: "{autodesktop}\VideoVietDub"; Filename: "{code:GetDataDir}\venv\Scripts\pythonw.exe"; Parameters: "-X utf8 -B -m videovietdub"; WorkingDir: "{app}"; IconFilename: "{app}\VideoVietDub.ico"; Tasks: desktopicon
+Name: "{group}\VideoVietDub"; Filename: "{code:GetDataDir}\venv\Scripts\pythonw.exe"; Parameters: "-X utf8 -B -m videovietdub"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"
+Name: "{autodesktop}\VideoVietDub"; Filename: "{code:GetDataDir}\venv\Scripts\pythonw.exe"; Parameters: "-X utf8 -B -m videovietdub"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{code:GetDataDir}\venv\Scripts\pythonw.exe"; Parameters: "-X utf8 -B -m videovietdub"; WorkingDir: "{app}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent; Check: EnvironmentReady

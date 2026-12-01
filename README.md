@@ -63,6 +63,9 @@ VideoVietDub/
 ├── Xay-Dung-Setup.*            dựng VideoVietDub-Setup.exe (Inno Setup)
 ├── Dong-Goi-Zip.*              đóng gói ZIP gửi máy khác
 ├── installer/                  LongTiengViet.iss và setup_offline.py chạy trên máy đích
+├── assets/                     logo app_icon.svg và bộ icon .ico/.png do make_icon.py sinh ra
+├── docs/screenshots/           ảnh giao diện thật ở các kích thước và tỷ lệ DPI
+├── tools/screenshots.py        render ảnh giao diện từ widget thật
 ├── src/videovietdub/
 │   ├── app.py                  điểm vào: python -m videovietdub
 │   ├── runtime/                thư mục dữ liệu, lỗi, khoá tệp, VC++ runtime, nhật ký
@@ -70,11 +73,14 @@ VideoVietDub/
 │   │   └── translation/        TranslateGemma (Ollama) và M2M100
 │   ├── tts/                    Edge TTS, Piper, VieNeu (tiến trình con)
 │   ├── settings/               thư mục làm việc / xuất, giọng và bộ dịch đã chọn
-│   └── ui/                     PySide6: thanh bên 6 bước, từng trang, hộp thoại, bộ điều khiển
+│   └── ui/                     PySide6: header, thanh bên 6 bước, project header, status bar, từng trang
+│       ├── theme.py            design token Light Theme (màu, chữ, khoảng cách, QSS)
+│       ├── icons/              bộ icon SVG Lucide (ISC) dùng offline
+│       └── branding/           icon ứng dụng nạp tại runtime
 └── tests/                      unit (logic), integration (FFmpeg thật, mô hình giả), ui (Qt offscreen)
 ```
 
-`core/` không import `ui/`; `ui/` là lớp duy nhất chạm vào widget. Các tác vụ nền chạy qua `ui/tasks.py` và báo lại bằng signal Qt.
+`core/` không import `ui/`; `ui/` là lớp duy nhất chạm vào widget. Các tác vụ nền chạy qua `ui/tasks.py` và báo lại bằng signal Qt. Mọi kích thước trong `theme.py` tính bằng pixel logic; Qt tự nhân theo tỷ lệ DPI của Windows.
 
 ## Phát triển
 
@@ -86,6 +92,8 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m videovietdub       # mở ứng dụng
 .venv\Scripts\pytest                        # toàn bộ test, không cần mạng
 .venv\Scripts\ruff check . ; .venv\Scripts\ruff format .
+.venv\Scripts\python tools\screenshots.py    # render ảnh giao diện vào docs\screenshots
+.venv\Scripts\python assets\make_icon.py     # sinh lại app_icon.ico/.png từ app_icon.svg
 ```
 
 GitHub Actions chạy `ruff` trên Ubuntu và `pytest` trên Windows mỗi khi đẩy lên `main` hoặc mở pull request.

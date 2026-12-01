@@ -93,15 +93,20 @@ def test_pages_follow_stage_order_with_prev_next(studio):
         StepId.EXPORT,
     )
     assert studio.window.current_page().step_id == StepId.SOURCE
-    assert not studio.source.prev_button.isVisible()
-    studio.source.next_button.click()
+    nav = studio.window.activity
+    assert not nav.prev_button.isVisible()  # the first step has no way back
+    assert nav.next_button.text() == "Chép lời"  # the next action of the Nguồn video page
+    nav.next_button.click()
     assert studio.window.current_page().step_id == StepId.TRANSCRIBE
     assert studio.window.sidebar.current == StepId.TRANSCRIBE
-    studio.transcribe.prev_button.click()
+    nav.prev_button.click()
     assert studio.window.current_page().step_id == StepId.SOURCE
     studio.window.sidebar.items[StepId.VOICE].clicked.emit(StepId.VOICE)
     assert studio.window.current_page().step_id == StepId.VOICE
-    assert not studio.export_page.next_button.isVisible()
+    assert nav.next_button.text() == "Xuất tệp"
+    nav.next_button.click()
+    assert studio.window.current_page().step_id == StepId.EXPORT
+    assert not nav.next_button.isVisible()  # the last step has no next action
 
 
 def test_sidebar_shows_step_states(studio):
@@ -456,7 +461,7 @@ def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypat
     settled(qtbot, studio)
     assert studio.session.project is pending_project
     assert studio.window.activity.status_label.text() == "Đã hủy tác vụ"
-    assert not studio.window.activity.cancel_button.isEnabled()
+    assert not studio.window.activity.cancel_button.isVisible()  # no longer cancellable: the button hides
 
 
 # --- dialogs, windows, export --------------------------------------------------------------------------
@@ -504,7 +509,14 @@ def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeyp
     monkeypatch.setattr(prompts, "ask_ok_cancel", lambda parent, title, text: asked.append(text) or True)
     studio.analyzed((ready_project, "", []))
     target = tmp_path / "out" / "Video - Tieng Viet - abc123"
-    monkeypatch.setattr(studio_module, "export_project", lambda project, folder, progress, cancel: (target, []))
+
+    def fake_export(project, folder, progress, cancel):
+        target.mkdir(parents=True)
+        (target / "Tieng Viet.mp3").write_bytes(b"0")
+        (target / "Tieng Viet.mp4").write_bytes(b"0")
+        return target, []
+
+    monkeypatch.setattr(studio_module, "export_project", fake_export)
     studio.export_page.export_button.click()
     assert asked and "Microsoft Edge" in asked[0]
     settled(qtbot, studio)
@@ -595,7 +607,8 @@ def test_window_title_and_metadata(studio, ready_project, monkeypatch):
     ready_project.title = "X" * 80
     studio.analyzed((ready_project, "", []))
     assert studio.window.windowTitle().startswith("X" * 59 + "… · ")
-    assert studio.window.title_label.text() == "X" * 80
+    assert studio.window.title_label.full_text() == "X" * 80  # elided on screen, complete in the tooltip
+    assert studio.window.title_label.toolTip() == "X" * 80
     assert "3 đoạn" in studio.window.metadata_label.text() and "00:03.0" in studio.window.metadata_label.text()
     ready_project.segments[2].vietnamese = None
     studio.update_metadata()
@@ -612,3 +625,65 @@ def test_elapsed_label_follows_the_runner(studio, monkeypatch, qtbot):
     studio.update_elapsed()
     assert studio.window.activity.elapsed_label.text() == ""
     assert format_timestamp(1.5) == "00:01.5"
+
+
+# --- data-derived step states and project rename (M1) --------------------------------------------------------
+
+
+def test_sidebar_completion_follows_project_data(studio, ready_project, tmp_path, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: True)
+    items = studio.window.sidebar.items
+    studio.analyzed((ready_project, "", []))
+    assert items[StepId.TRANSCRIBE].state == StepState.DONE
+    assert items[StepId.TRANSLATE].state == StepState.DONE
+    # Translations exist but were never confirmed: the review step is not complete.
+    assert items[StepId.REVIEW].state == StepState.WAITING
+    assert items[StepId.VOICE].state == StepState.IDLE and items[StepId.EXPORT].state == StepState.IDLE
+    assert items[StepId.SOURCE].state == StepState.DONE and items[StepId.REVIEW].active
+
+    # Confirming the export marks the review as complete; a valid output marks the export as complete.
+    target = tmp_path / "out" / "Video - Tieng Viet - abc"
+
+    def fake_export(project, folder, progress, cancel):
+        target.mkdir(parents=True)
+        (target / "Tieng Viet.mp3").write_bytes(b"0")
+        (target / "Tieng Viet.mp4").write_bytes(b"0")
+        return target, []
+
+    monkeypatch.setattr(studio_module, "export_project", fake_export)
+    studio.export_page.export_button.click()
+    settled(qtbot, studio)
+    assert items[StepId.REVIEW].state == StepState.DONE
+    assert items[StepId.VOICE].state == StepState.DONE
+    assert items[StepId.EXPORT].state == StepState.DONE
+
+    # Editing after the confirmation reopens the review and the voice step.
+    studio.review.editor.setPlainText("Sửa sau khi xuất")
+    assert items[StepId.REVIEW].state != StepState.DONE and items[StepId.VOICE].state != StepState.DONE
+
+
+def test_timing_check_alone_does_not_complete_review(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: True)
+    studio.analyzed((ready_project, "", []))
+    monkeypatch.setattr(studio_module, "check_voice_timing", lambda *a: [VoiceTiming(0, 0.5, 1.0, 1.0)])
+    studio.check_timing()
+    settled(qtbot, studio)
+    items = studio.window.sidebar.items
+    assert items[StepId.REVIEW].state != StepState.DONE
+    assert items[StepId.VOICE].state == StepState.DONE  # every clip was generated
+
+
+def test_rename_project(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    asked = []
+    monkeypatch.setattr(prompts, "ask_text", lambda parent, title, text, default="": asked.append(default) or "Tên mới")
+    studio.window.project_header.rename_button.click()
+    qtbot.waitUntil(lambda: studio.review.save_label.text() == "Đã lưu trên máy", timeout=2000)
+    assert asked == ["Video thử"] and ready_project.title == "Tên mới"
+    assert studio.window.title_label.full_text() == "Tên mới" and studio.window.windowTitle().startswith("Tên mới")
+    monkeypatch.setattr(prompts, "ask_text", lambda *a, **k: "")
+    studio.window.project_header.rename_button.click()
+    assert ready_project.title == "Tên mới"

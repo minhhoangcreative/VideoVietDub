@@ -1,41 +1,67 @@
-"""Regenerate assets/VideoVietDub.ico. Needs Pillow; run from the project root: python assets/make_icon.py."""
+"""Regenerate the application icon set from assets/app_icon.svg.
+
+Writes app_icon.ico (multi-resolution, PNG frames), app_icon.png (512 px) next to the SVG, and copies both
+into the package (src/videovietdub/ui/branding) so the running app always finds them. Uses PySide6's SVG
+renderer; run from the project root with the dev venv:  .venv\\Scripts\\python assets\\make_icon.py
+"""
+
+from __future__ import annotations
 
 from pathlib import Path
+import shutil
+import struct
 
-from PIL import Image, ImageDraw
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
 
-NAVY, ACCENT, WHITE = (19, 36, 67), (40, 85, 205), (255, 255, 255)
-SIZE = 1024
+ASSETS = Path(__file__).resolve().parent
+BRANDING = ASSETS.parent / "src" / "videovietdub" / "ui" / "branding"
+ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)  # the ICO format addresses sizes up to 256
+PNG_SIZE = 512
 
 
-def gradient(size):
-    image = Image.new("RGB", (size, size))
-    for y in range(size):
-        t = y / (size - 1)
-        image.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(NAVY, ACCENT, strict=True)))
-    return image.resize((size, size)).crop((0, 0, 1, size)).resize((size, size))
+def render(svg: bytes, size: int) -> QImage:
+    image = QImage(size, size, QImage.Format_ARGB32)
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    QSvgRenderer(QByteArray(svg)).render(painter, QRectF(0, 0, size, size))
+    painter.end()
+    return image
+
+
+def png_bytes(image: QImage) -> bytes:
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    buffer.close()
+    return bytes(data)
+
+
+def write_ico(frames: list[tuple[int, bytes]], target: Path):
+    """ICONDIR with PNG-compressed entries (supported since Windows Vista)."""
+    header = struct.pack("<HHH", 0, 1, len(frames))
+    offset = len(header) + 16 * len(frames)
+    entries, blobs = b"", b""
+    for size, blob in frames:
+        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(blob), offset)
+        blobs += blob
+        offset += len(blob)
+    target.write_bytes(header + entries + blobs)
 
 
 def main():
-    canvas = gradient(SIZE)
-    mask = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, SIZE - 1, SIZE - 1), radius=SIZE // 5, fill=255)
-    canvas.putalpha(mask)
-
-    draw = ImageDraw.Draw(canvas)
-    unit = SIZE / 32
-    # Speaker cone: rectangle body plus a wider mouth, then two sound arcs.
-    draw.rounded_rectangle((7 * unit, 12 * unit, 11 * unit, 20 * unit), radius=unit, fill=WHITE)
-    draw.polygon(
-        [(11 * unit, 12 * unit), (16 * unit, 7.5 * unit), (16 * unit, 24.5 * unit), (11 * unit, 20 * unit)], fill=WHITE
-    )
-    arcs = ((13 * unit, 7 * unit, 25 * unit, 25 * unit), (16 * unit, 3 * unit, 30 * unit, 29 * unit))
-    for index, box in enumerate(arcs):
-        draw.arc(box, start=-55, end=55, fill=WHITE, width=round(unit * (2.0 if index == 0 else 1.8)))
-
-    target = Path(__file__).resolve().with_name("VideoVietDub.ico")
-    canvas.save(target, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    print("wrote", target)
+    svg = (ASSETS / "app_icon.svg").read_bytes()
+    frames = [(size, png_bytes(render(svg, size))) for size in ICO_SIZES]
+    write_ico(frames, ASSETS / "app_icon.ico")
+    render(svg, PNG_SIZE).save(str(ASSETS / "app_icon.png"))
+    BRANDING.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ASSETS / "app_icon.ico", BRANDING / "app_icon.ico")
+    shutil.copy2(ASSETS / "app_icon.png", BRANDING / "app_icon.png")
+    shutil.copy2(ASSETS / "app_icon.svg", BRANDING / "app_icon.svg")
+    print("wrote", ASSETS / "app_icon.ico", ASSETS / "app_icon.png", "and", BRANDING)
 
 
 if __name__ == "__main__":

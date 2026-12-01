@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # Everything git tracks ships except development-only files; the icon and setup_offline.py are copied explicitly below.
-$exclude = '^(tests/|\.github/|installer/)|^(\.gitattributes|\.gitignore|pyproject\.toml|Dong-Goi-Zip\.(ps1|cmd)|Xay-Dung-Setup\.(ps1|cmd)|assets/)'
+$exclude = '^(tests/|\.github/|installer/|docs/|tools/)|^(\.gitattributes|\.gitignore|pyproject\.toml|Dong-Goi-Zip\.(ps1|cmd)|Xay-Dung-Setup\.(ps1|cmd)|assets/)'
 $runtimeDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll',
                  'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll', 'concrt140.dll')
 
@@ -176,7 +176,7 @@ try {
         }
     }
     Copy-Item -LiteralPath (Join-Path $source 'installer\setup_offline.py') -Destination $app
-    Copy-Item -LiteralPath (Join-Path $source 'assets\VideoVietDub.ico') -Destination $app
+    Copy-Item -LiteralPath (Join-Path $source 'assets\app_icon.ico') -Destination $app
     $vc = Join-Path $app 'vc-runtime'
     New-Item -ItemType Directory -Path $vc -Force | Out-Null
     $copied = 0
