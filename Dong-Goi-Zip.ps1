@@ -1,7 +1,8 @@
 param(
-    [string] $InstallerPath = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'VideoVietDub-Setup.exe'),
+    [string] $InstallerPath,
     [string] $OutputDir = [Environment]::GetFolderPath('Desktop'),
-    [switch] $Portable
+    [switch] $Portable,
+    [switch] $ChooseInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,8 +36,35 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
 
     if (-not $Portable) {
+        if (-not $InstallerPath) {
+            $candidates = @(
+                (Join-Path ([Environment]::GetFolderPath('Desktop')) 'VideoVietDub-Setup.exe'),
+                (Join-Path $PSScriptRoot 'VideoVietDub-Setup.exe')
+            )
+            $InstallerPath = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+                Select-Object -First 1
+        }
+        if (-not $InstallerPath -and $ChooseInstaller) {
+            Add-Type -AssemblyName System.Windows.Forms
+            $picker = New-Object System.Windows.Forms.OpenFileDialog
+            try {
+                $picker.Title = 'Choose VideoVietDub-Setup.exe'
+                $picker.Filter = 'Windows installer (*.exe)|*.exe'
+                $picker.InitialDirectory = [Environment]::GetFolderPath('Desktop')
+                if ($picker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) {
+                    Write-Host 'Packing cancelled.'
+                    return
+                }
+                $InstallerPath = $picker.FileName
+            } finally {
+                $picker.Dispose()
+            }
+        }
+        if (-not $InstallerPath) {
+            throw 'VideoVietDub-Setup.exe was not found on Desktop or next to this script. Pass -InstallerPath.'
+        }
         if (-not (Test-Path -LiteralPath $InstallerPath -PathType Leaf)) {
-            throw 'VideoVietDub-Setup.exe was not found. Drag the installer onto Dong-Goi-Zip.cmd, or pass -InstallerPath.'
+            throw "Installer file was not found: $InstallerPath"
         }
         $installer = Get-Item -LiteralPath $InstallerPath
         if ($installer.Extension -ne '.exe' -or ([string] $installer.VersionInfo.ProductName).Trim() -ne 'VideoVietDub') {

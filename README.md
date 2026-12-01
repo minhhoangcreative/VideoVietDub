@@ -45,7 +45,7 @@ Máy build cần **Git** và **Inno Setup 6**. Chạy các lệnh dưới đây 
 .\Dong-Goi-Zip.cmd
 ```
 
-Lệnh đầu tạo `VideoVietDub-Setup.exe` trên Desktop. Lệnh thứ hai tạo ZIP chứa bộ cài và xác minh SHA-256 của tệp bên trong. Nếu bộ cài ở thư mục khác, kéo tệp `.exe` thả lên `Dong-Goi-Zip.cmd`.
+Lệnh đầu tạo `VideoVietDub-Setup.exe` trên Desktop. Lệnh thứ hai tạo ZIP chứa bộ cài và xác minh SHA-256 của tệp bên trong. Nếu bộ cài nằm ở thư mục khác, chọn tệp trong hộp thoại hoặc kéo tệp `.exe` thả lên `Dong-Goi-Zip.cmd`.
 
 Để cập nhật ứng dụng, đóng VideoVietDub rồi cài đè bằng bộ cài mới vào cùng thư mục. Dự án, cài đặt và mô hình được lưu riêng trong thư mục dữ liệu.
 

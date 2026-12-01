@@ -34,7 +34,7 @@ Lệnh `--check` cài các phiên bản trong `requirements-win-x64.txt` vào m�
 
 ### Đóng gói ZIP gửi máy khác
 
-Đặt `VideoVietDub-Setup.exe` trên Desktop rồi bấm đúp **Dong-Goi-Zip.cmd**. Nếu bộ cài nằm ở thư mục khác, kéo tệp đó thả lên **Dong-Goi-Zip.cmd**. Tệp `VideoVietDub-Setup.zip` xuất hiện trên Desktop và chứa đúng bộ cài đã chọn. Trên máy nhận, giải nén ZIP và mở `VideoVietDub-Setup.exe`.
+Bấm đúp **Dong-Goi-Zip.cmd**. Lệnh tìm `VideoVietDub-Setup.exe` trên Desktop và cạnh script. Nếu bộ cài nằm ở thư mục khác, chọn tệp trong hộp thoại hoặc kéo tệp đó thả lên **Dong-Goi-Zip.cmd**. ZIP được tạo trên Desktop. Trên máy nhận, giải nén ZIP và mở `VideoVietDub-Setup.exe`.
 
 Để tạo lại gói ZIP cài qua mạng bằng lệnh cũ, chạy `Dong-Goi-Zip.cmd -Portable` trên máy build có Git.
 
