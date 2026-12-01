@@ -12,6 +12,7 @@ from videovietdub.ui.pages.base import make_table, text_width
 
 class TimingReportDialog(QDialog):
     jump_to = Signal(int)
+    shorten_requested = Signal(object)
 
     def __init__(self, project, results, parent=None):
         super().__init__(parent)
@@ -41,10 +42,15 @@ class TimingReportDialog(QDialog):
         close.clicked.connect(self.reject)
         go = widgets.button("Đến đoạn", "arrow-right", kind="primary")
         go.clicked.connect(self.jump)
+        self.shorten_button = widgets.button("Gợi ý rút gọn", "pencil")
+        self.shorten_button.setEnabled(False)
+        self.shorten_button.clicked.connect(self.shorten)
+        buttons.addWidget(self.shorten_button)
         buttons.addWidget(close)
         buttons.addWidget(go)
         layout.addLayout(buttons)
-        self.resize(820, 520)
+        available = self.screen().availableGeometry()
+        self.resize(min(820, available.width() - 32), min(520, available.height() - 48))
         if self.model.rows:
             self.table.selectRow(0)
         self.table.setFocus()
@@ -52,6 +58,7 @@ class TimingReportDialog(QDialog):
     def _describe(self, index):
         if index.isValid():
             row = index.row()
+            self.shorten_button.setEnabled(self.model.rows[row][0].too_long)
             widgets.set_banner(
                 self.detail_label, self.model.detail(row), "warning" if self.model.has_problem(row) else "info"
             )
@@ -60,6 +67,13 @@ class TimingReportDialog(QDialog):
         rows = self.table.selectionModel().selectedRows()
         if rows:
             self.jump_to.emit(self.model.segment_index(rows[0].row()))
+
+    def shorten(self):
+        row = self.table.currentIndex().row()
+        if row >= 0:
+            timing, _ = self.model.rows[row]
+            if timing.too_long:
+                self.shorten_requested.emit(timing)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.table.currentIndex().isValid():

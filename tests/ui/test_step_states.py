@@ -41,7 +41,7 @@ def test_voice_needs_clips_and_export_needs_valid_output(tmp_path):
     assert StepId.VOICE not in project_step_states(complete)
     assert project_step_states(complete, clips_ready=True)[StepId.VOICE] == StepState.DONE
     assert StepId.EXPORT not in project_step_states(complete, export_dir=tmp_path)
-    for name in ("Tieng Viet.mp3", "Tieng Viet.mp4"):
+    for name in ("Tieng Viet.mp3", "Tieng Viet.mp4", "Tieng Viet.srt"):
         (tmp_path / name).write_bytes(b"0")
     assert project_step_states(complete, export_dir=tmp_path)[StepId.EXPORT] == StepState.DONE
 
@@ -53,6 +53,8 @@ def test_output_is_valid(tmp_path):
     (tmp_path / "Tieng Viet.mp4").write_bytes(b"")  # empty file does not count
     assert not output_is_valid(tmp_path)
     (tmp_path / "Tieng Viet.mp4").write_bytes(b"0")
+    assert not output_is_valid(tmp_path)  # SRT still missing
+    (tmp_path / "Tieng Viet.srt").write_bytes(b"0")
     assert output_is_valid(tmp_path)
 
 

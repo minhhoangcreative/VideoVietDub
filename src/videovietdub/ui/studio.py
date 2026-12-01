@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QDialog
 
 from videovietdub.core import (
+    MAX_TEMPO,
     TRANSLATORS,
     Progress,
     Project,
@@ -24,6 +25,9 @@ from videovietdub.core import (
     effective_speed,
     export_project,
 )
+from videovietdub.core.export import safe_title
+from videovietdub.core.shortening import estimated_speed, shorten_text, trim_fillers
+from videovietdub.core.subtitles import draft_cues, draft_matches, read_srt, write_srt
 from videovietdub.runtime import APP_ROOT, PipelineError, data_dir, format_timestamp
 from videovietdub.settings import (
     FolderSettings,
@@ -36,7 +40,10 @@ from videovietdub.tts import PROVIDERS
 from videovietdub.ui import audio_preview, prompts
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
+from videovietdub.ui.dialogs.segment_edit import SegmentEditDialog
 from videovietdub.ui.dialogs.settings import SettingsDialog
+from videovietdub.ui.dialogs.shortening import ShorteningDialog
+from videovietdub.ui.dialogs.subtitle_import import SubtitleImportDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
 from videovietdub.ui.mainwindow import MainWindow
 from videovietdub.ui.pages.export import ExportPage
@@ -140,6 +147,10 @@ class Studio(QObject):
         review.skip_requested.connect(self.skip)
         review.project_speed_changed.connect(self.change_project_speed)
         review.part_speed_changed.connect(self.change_part_speed)
+        review.timeline_requested.connect(self.edit_timeline)
+        review.undo_timeline_requested.connect(self.undo_timeline)
+        review.export_draft_srt_requested.connect(self.export_draft_srt)
+        review.import_srt_requested.connect(self.import_draft_srt)
         voice = self.voice_controls
         voice.provider_changed.connect(self.change_provider)
         voice.voice_changed.connect(self.change_voice)
@@ -168,6 +179,7 @@ class Studio(QObject):
         session = self.session
         session.project_changed.connect(self.on_project_changed)
         session.segment_changed.connect(self.on_segment_changed)
+        session.segments_edited.connect(self.on_segments_edited)
         session.speed_changed.connect(self.on_speed_changed)
         session.save_status.connect(self.review.set_save_status)
         session.save_failed.connect(self.show_error)
@@ -186,6 +198,7 @@ class Studio(QObject):
         )
         for page in self.pages:
             page.set_context(self.state)
+        self.review.set_timeline_actions(self.session.can_undo_segments)
         self.window.set_enabled(not busy)
         self.window.activity.apply_state(self.state)
 
@@ -228,8 +241,8 @@ class Studio(QObject):
 
     def on_project_changed(self, project):
         self.segment_timings.clear()
-        self.review.set_project(project)
         self.selected = None
+        self.review.set_project(project)
         self.review_confirmed = False
         self.clips_ready = False
         self.export_dir = None
@@ -326,6 +339,99 @@ class Studio(QObject):
         self.review_confirmed = False
         self.clips_ready = False
         self.refresh_steps()
+
+    def on_segments_edited(self, first, selected):
+        project = self.session.project
+        self.segment_timings = {index: timing for index, timing in self.segment_timings.items() if index < first - 1}
+        self.close_timing_report()
+        self.review_confirmed = False
+        self.clips_ready = False
+        self.selected = None
+        self.review.set_project(project)
+        if project.segments:
+            self.review.select_row(min(selected, len(project.segments) - 1))
+        else:
+            self.show_part()
+        self.update_metadata()
+        self.refresh_summaries()
+        self.refresh_steps()
+        self.update_part()
+
+    def edit_timeline(self, operation):
+        if self.runner.busy or self.selected is None:
+            return
+        self.store_edit()
+        project, index = self.session.project, self.selected
+        if operation == "merge" and index + 1 >= len(project.segments):
+            return
+        dialog = SegmentEditDialog(project, index, operation, self.window)
+        if dialog.exec() == QDialog.Accepted:
+            self.session.apply_segment_edits([(index, dialog.replaced_count, dialog.replacement)], selected=index)
+        dialog.deleteLater()
+
+    def undo_timeline(self):
+        if self.runner.busy or not self.session.can_undo_segments:
+            return
+        self.store_edit()
+        if self.session.undo_conflicts() and not prompts.ask_ok_cancel(
+            self.window,
+            "Các đoạn này đã thay đổi sau thao tác đó. Khôi phục nội dung trước thao tác?",
+            title="Hoàn tác thao tác đoạn",
+        ):
+            return
+        self.session.undo_segment_edit()
+
+    def export_draft_srt(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        self.store_edit()
+        try:
+            cues = draft_cues(project)
+            initial = self.folders.output / f"{safe_title(project.title)} - Ban nhap.srt"
+            path = prompts.choose_srt(self.window, initial, save=True)
+            if path:
+                write_srt(path, cues)
+                self.show_progress(Progress("preview", "Đã lưu SRT để sửa", detail=path), "idle")
+        except (OSError, PipelineError) as error:
+            LOG.exception("Could not save draft SRT")
+            self.show_error(f"Không xuất được SRT bản nháp.\n{error}")
+
+    def import_draft_srt(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        self.store_edit()
+        path = prompts.choose_srt(self.window, self.folders.output)
+        if not path:
+            return
+
+        def task(progress):
+            progress(Progress("preview", "Đang đọc tệp SRT"))
+            try:
+                cues = read_srt(path, project.duration)
+            except OSError as error:
+                raise PipelineError(f"Không mở được tệp SRT.\n{error}") from error
+            return cues, draft_matches(project, cues)
+
+        def ready(result):
+            cues, matches = result
+            dialog = SubtitleImportDialog(project, cues, matches, self.window)
+            if dialog.exec() == QDialog.Accepted:
+                changes = dialog.changes()
+                edits = [
+                    (index, 1, (replace(project.segments[index], vietnamese=text),))
+                    for index, text in sorted(changes.items())
+                ]
+                self.session.apply_segment_edits(edits, selected=self.selected if self.selected is not None else 0)
+                self.show_progress(
+                    Progress("preview", "Đã nhập lời Việt từ SRT", detail=f"{len(changes)} đoạn cập nhật."), "idle"
+                )
+            else:
+                self.show_progress(Progress("preview", "Đã đóng bản xem trước SRT"), "idle")
+            dialog.deleteLater()
+
+        self.run_task(task, ready, "preview")
 
     def update_part(self):
         if self.stage == "export" or (
@@ -871,9 +977,103 @@ class Studio(QObject):
     def show_timing_report(self, project, results):
         dialog = TimingReportDialog(project, results, self.window)
         dialog.jump_to.connect(self.jump_to_segment)
+        dialog.shorten_requested.connect(self.suggest_shorter_line)
         dialog.finished.connect(lambda _result: self.close_timing_report())
         self.timing_report = dialog
         dialog.show()
+
+    def suggest_shorter_line(self, timing):
+        if self.runner.busy:
+            return
+        self.store_edit()
+        project = self.session.project
+        part = self.session.segment(timing.index)
+        if part is None or self.segment_timings.get(timing.index) != timing:
+            prompts.info(self.window, "Lời thoại hoặc mốc đã thay đổi. Hãy chạy Kiểm tra độ dài lại.")
+            return
+        text = part.vietnamese or ""
+        fallback = trim_fillers(text)
+        estimate = estimated_speed(text, fallback, timing) if fallback else None
+        use_model = estimate is None or estimate > MAX_TEMPO
+        if use_model:
+            from videovietdub.core.translation import pending_downloads
+
+            items = pending_downloads()
+            if items:
+                use_model = prompts.ask_ok_cancel(
+                    self.window,
+                    "Cần tải một lần để dùng TranslateGemma rút gọn câu:\n\n" + "\n".join(items),
+                    title="Tải TranslateGemma",
+                )
+                if not use_model and not fallback:
+                    return
+
+        def task(progress, cancel):
+            return shorten_text(text, timing, progress, cancel, use_model=use_model)
+
+        def done(candidate):
+            self.show_progress(Progress("preview", "Đã có câu gợi ý"), "idle")
+            self.show_shortening(project, part, timing, text, candidate)
+
+        self.run_task(task, done, "preview", cancellable=True)
+
+    def show_shortening(self, project, part, timing, text, candidate):
+        from videovietdub.core.timeline import preview_segment
+
+        dialog = ShorteningDialog(text, candidate, timing, self.window)
+        shortened = replace(part, vietnamese=candidate)
+        measured_timing = None
+        active = True
+        self.runner.busyChanged.connect(dialog.set_busy)
+
+        def preview():
+            if self.runner.busy:
+                return
+            if PROVIDERS[project.provider_key].online and not prompts.ask_ok_cancel(
+                dialog, "Gửi câu gợi ý tới Microsoft Edge TTS để tạo bản nghe thử?", title="Nghe thử"
+            ):
+                return
+            audio_preview.stop()
+
+            def task(progress, cancel):
+                def report(update):
+                    progress(replace(update, stage="preview"))
+
+                return preview_segment(project, timing.index, shortened, report, cancel, timing=timing)
+
+            def ready(result):
+                nonlocal measured_timing
+                path, measured = result
+                if active:
+                    measured_timing = measured
+                    audio_preview.play(path)
+                    dialog.measured(measured)
+                self.show_progress(Progress("preview", "Đã tạo bản nghe thử", detail=measured.error), "idle")
+
+            self.run_task(task, ready, "preview", cancellable=True)
+
+        def apply():
+            current = self.session.segment(timing.index)
+            if not self.runner.busy and current is not None and current.id == part.id and current.vietnamese == text:
+                self.session.apply_segment_edits([(timing.index, 1, (shortened,))], selected=timing.index)
+                if measured_timing is not None:
+                    self.segment_timings[timing.index] = measured_timing
+                    self.refresh_part_speed()
+                error = measured_timing.error if measured_timing is not None else ""
+                detail = error or "Dùng Kiểm tra độ dài để cập nhật các mốc còn lại."
+                self.show_progress(
+                    Progress("preview", "Đã áp dụng câu gợi ý", detail=detail), "waiting" if error else "idle"
+                )
+
+        def close(_result):
+            nonlocal active
+            active = False
+            dialog.deleteLater()
+
+        dialog.preview_requested.connect(preview)
+        dialog.accepted.connect(apply)
+        dialog.finished.connect(close)
+        dialog.open()
 
     def jump_to_segment(self, index):
         if self.session.project is None or self.runner.busy:
@@ -899,20 +1099,22 @@ class Studio(QObject):
         )
         if not prompts.ask_ok_cancel(
             self.window,
-            "Chốt bản dịch",
-            f"Dùng bản tiếng Việt đang hiển thị để tạo MP3 và MP4?\n\n{details} MP4 dùng âm thanh tiếng Việt thay cho "
-            f"âm thanh gốc.\n\nLưu vào\n{folder}",
+            f"Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4 và SRT?\n\n{details} "
+            f"MP4 dùng âm thanh tiếng Việt thay cho âm thanh gốc.\n\nLưu vào\n{folder}",
+            title="Chốt bản dịch",
         ):
             return
         # Confirming the translation for export is what marks the review step as complete.
         self.review_confirmed = True
         self.refresh_steps()
-        timings = []
+        timings, quality = [], []
 
         def task(progress, cancel):
             try:
                 folder.mkdir(parents=True, exist_ok=True)
-                return export_project(project, folder, progress, cancel, on_timing=timings.append)
+                return export_project(
+                    project, folder, progress, cancel, on_timing=timings.append, on_quality=quality.append
+                )
             except (PermissionError, FileNotFoundError) as error:
                 raise PipelineError(
                     f"Không ghi được tệp. Hãy kiểm tra thư mục xuất trong Cài đặt.\n{folder}"
@@ -924,10 +1126,10 @@ class Studio(QObject):
             self.clips_ready = True
             self.refresh_steps()
             self.show_progress(
-                Progress("export", "Đã xuất MP3 và MP4 tiếng Việt", 1, "Hai tệp đã sẵn sàng trong thư mục kết quả."),
+                Progress("export", "Đã xuất MP3, MP4 và SRT", 1, "Các tệp nằm trong thư mục kết quả."),
                 "done",
             )
-            self.export_page.show_output(self.export_dir)
+            self.export_page.show_output(self.export_dir, quality[0] if quality else None)
             if fast:
                 times = ", ".join(format_timestamp(value) for value in fast[:8])
                 extra = "…" if len(fast) > 8 else ""

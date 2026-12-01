@@ -1,6 +1,6 @@
 # Lồng tiếng Việt
 
-Ứng dụng Windows có giao diện tiếng Việt. Bạn có thể tải một video YouTube, duyệt bản dịch theo từng mốc thời gian và xuất MP3 cùng MP4 sau khi chốt.
+Ứng dụng Windows có giao diện tiếng Việt. Bạn có thể tải một video YouTube, duyệt bản dịch theo từng mốc thời gian và xuất MP3, MP4 và SRT sau khi chốt.
 
 ## Cài và mở trên máy Windows mới
 
@@ -87,10 +87,17 @@ Thanh bên trái có năm bước **Nguồn video, Chép lời, Dịch, Duyệt 
 
 Trang **Duyệt và tạo giọng** chia đôi ngang: bảng lời thoại bên trái, trình sửa bên phải; câu dài trong bảng được rút gọn bằng dấu ba chấm, nội dung đầy đủ nằm ở trình sửa. Khi thu hẹp cửa sổ, bảng chuyển lên trên và trình sửa xuống dưới; dùng thanh cuộn của trang để đến trình sửa. Nút ◀ và nút bước kế tiếp ở thanh trạng thái dưới cùng đưa bạn lùi hoặc tiến một bước. Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%.
 
+## Chỉnh mốc, SRT và kiểm tra đầu ra
+
+- Từ **Duyệt và tạo giọng**, chọn một hàng rồi dùng **Chỉnh đoạn** để gõ mốc như `04:48.7`, tách thành hai đoạn hoặc gộp với đoạn sau. Xem lại lời gốc và lời Việt trong hộp thoại trước khi lưu. Dùng **Hoàn tác thao tác đoạn** để khôi phục thao tác gần nhất trong phiên đang mở.
+- Dùng **Phụ đề SRT → Xuất SRT để sửa** để lấy bản theo mốc bản nháp. Sau khi sửa tệp UTF-8, dùng **Nhập lời Việt từ SRT**, kiểm tra các dòng được ghép và đánh dấu phần muốn áp dụng. Với mốc đã thay đổi trong SRT, chọn dòng và gán đoạn thủ công. Các mốc dự án được chỉnh qua **Chỉnh đoạn**.
+- Trong **Kiểm tra độ dài**, chọn dòng đỏ ghi **Cần rút gọn** rồi bấm **Gợi ý rút gọn**. So sánh hai câu, kiểm tra tên và số liệu, bấm **Nghe thử** để đo thời lượng bằng WAV. Chọn **Áp dụng** để dùng câu gợi ý hoặc **Giữ câu hiện tại**.
+- SRT thành phẩm dùng mốc giọng Việt thực tế trong MP4. Sau khi xuất, xem kết quả kiểm tra ngay trên trang **Xuất tệp**. Cảnh báo thiếu lời Việt có kèm mốc và chi tiết trong **Nhật ký**.
+
 ## Cài đặt thư mục
 
 - **Thư mục làm việc** chứa video nguồn, bản nháp và âm thanh trung gian. Đổi thư mục sẽ áp dụng cho các dự án mới. Các dự án cũ vẫn xuất hiện trong **Mở dự án** và dùng thư mục hiện có của chúng.
-- **Thư mục xuất MP3/MP4** mặc định là **LongTiengViet-Ket-Qua** trên Desktop. Mỗi lần xuất tạo một thư mục con chứa hai tệp. Bạn có thể đổi nơi lưu bất cứ lúc nào trong **Cài đặt** khi ứng dụng đang rảnh.
+- **Thư mục xuất MP3/MP4** mặc định là **LongTiengViet-Ket-Qua** trên Desktop. Mỗi lần xuất tạo một thư mục con chứa ba tệp. Bạn có thể đổi nơi lưu bất cứ lúc nào trong **Cài đặt** khi ứng dụng đang rảnh.
 - **Thư mục model AI** cho phép chọn một ổ còn chỗ trống cho Whisper, M2M100, Piper, VieNeu và TranslateGemma. Trong **Cài đặt**, bấm **Chọn…** ở dòng này, lưu rồi đóng tất cả cửa sổ VideoVietDub và mở lại. **Dùng mặc định** khôi phục các đường dẫn mặc định cho những lần chạy tiếp theo.
 
 Các model đã tải vẫn nằm ở thư mục cũ. Để dùng lại, đóng VideoVietDub và chép các thư mục sau vào nơi mới trước khi mở ứng dụng.

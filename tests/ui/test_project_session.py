@@ -1,7 +1,10 @@
+from dataclasses import replace
 import json
 
 import pytest
 
+from videovietdub.core.models import Project
+from videovietdub.core.segment_edit import split_segment
 from videovietdub.runtime import FileLock
 from videovietdub.ui.project_session import SAVE_DELAY_MS, ProjectSession
 
@@ -91,6 +94,29 @@ def test_speed_changes_request_save(qtbot, sample_project, monkeypatch):
     assert sample_project.speech_speed == 1.25 and sample_project.segments[1].speech_speed == 1.5
     assert changes == [1, 1]
     qtbot.waitUntil(lambda: bool(saves), timeout=SAVE_DELAY_MS + 2000)
+
+
+def test_undo_segment_edit_can_reopen_and_preserves_unrelated_text(qtbot, sample_project):
+    session = ProjectSession()
+    session.set_project(sample_project)
+    first = sample_project.segments[0]
+    parts = split_segment(first, 0.4, ("Hello", "there"), ("Xin", "chào"))
+    assert session.apply_segment_edits([(0, 1, parts)], selected=0)
+    assert len(sample_project.segments) == 4 and session.can_undo_segments
+    session.set_segment_text(3, "Đã chỉnh riêng")
+    assert not session.undo_conflicts()
+    session.undo_segment_edit()
+    assert session.save_now()
+    loaded = Project.load(sample_project.folder / "project.json")
+    assert len(loaded.segments) == 3
+    assert loaded.segments[0].id == first.id and loaded.segments[0].end == 1
+    assert loaded.segments[2].vietnamese == "Đã chỉnh riêng"
+    assert not session.can_undo_segments
+
+    session.apply_segment_edits([(0, 1, (replace(first, end=0.8),))], selected=0)
+    session.set_segment_text(0, "Chỉnh sau khi sửa mốc")
+    assert session.undo_conflicts()
+    session._timer.stop()
 
 
 def test_cleanup_releases_lock_and_previews(qtbot, sample_project, tmp_path):

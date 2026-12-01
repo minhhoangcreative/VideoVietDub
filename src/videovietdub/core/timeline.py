@@ -108,7 +108,10 @@ def fit_voice(project, progress, cancel=None, *, check_all=False):
             # Keep the original onset whenever the speech fits using only the trailing pause.
             placed_start = min(start, latest - frames)
             cursor = placed_start + frames
-            yield VoiceTiming(index, duration, available / rate, speed), placed_start, pcm
+            timing = VoiceTiming(
+                index, duration, available / rate, speed, placed_start=placed_start / rate, placed_end=cursor / rate
+            )
+            yield timing, placed_start, pcm
         progress(Progress("voice", label, done / len(spoken), f"{done}/{len(spoken)} đoạn đã xử lý"))
 
 

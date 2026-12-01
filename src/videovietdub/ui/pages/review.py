@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QHeaderView,
+    QMenu,
     QSlider,
     QSplitter,
     QVBoxLayout,
@@ -81,6 +82,10 @@ class ReviewPage(StepPage):
     skip_requested = Signal()
     project_speed_changed = Signal(float)
     part_speed_changed = Signal(object)
+    timeline_requested = Signal(str)
+    undo_timeline_requested = Signal()
+    export_draft_srt_requested = Signal()
+    import_srt_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(StepId.REVIEW, show_header=False)
@@ -96,6 +101,29 @@ class ReviewPage(StepPage):
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
+        toolbar = FlowLayout()
+        self.timeline_button = widgets.button("Chỉnh đoạn", "pencil", kind="compact")
+        edit_menu = QMenu(self.timeline_button)
+        self.timeline_actions = {}
+        for key, label in (("time", "Chỉnh mốc…"), ("split", "Tách đoạn…"), ("merge", "Gộp với đoạn sau…")):
+            action = edit_menu.addAction(label)
+            action.triggered.connect(lambda _checked=False, operation=key: self.timeline_requested.emit(operation))
+            self.timeline_actions[key] = action
+        edit_menu.addSeparator()
+        self.undo_timeline_action = edit_menu.addAction("Hoàn tác thao tác đoạn")
+        self.undo_timeline_action.triggered.connect(self.undo_timeline_requested)
+        self.timeline_button.setMenu(edit_menu)
+        toolbar.addWidget(self.timeline_button)
+
+        self.subtitle_button = widgets.button("Phụ đề SRT", "captions", kind="compact")
+        subtitle_menu = QMenu(self.subtitle_button)
+        self.export_srt_action = subtitle_menu.addAction("Xuất SRT để sửa…")
+        self.import_srt_action = subtitle_menu.addAction("Nhập lời Việt từ SRT…")
+        self.export_srt_action.triggered.connect(self.export_draft_srt_requested)
+        self.import_srt_action.triggered.connect(self.import_srt_requested)
+        self.subtitle_button.setMenu(subtitle_menu)
+        toolbar.addWidget(self.subtitle_button)
+        left_layout.addLayout(toolbar)
         self.table = make_table()
         self.table.setModel(self.model)
         self.table.setMinimumWidth(180)
@@ -164,6 +192,7 @@ class ReviewPage(StepPage):
 
         footer = QHBoxLayout()
         self.pause_label = widgets.muted_label("")
+        self.pause_label.setWordWrap(True)
         self.save_label = widgets.muted_label("")
         footer.addWidget(self.pause_label)
         footer.addStretch(1)
@@ -199,11 +228,15 @@ class ReviewPage(StepPage):
             f"{format_timestamp(part.start)} → {format_timestamp(part.end)}" if part else NO_SELECTION
         )
         if part is not None:
-            self.pause_label.setText(
-                f"Khoảng lặng sau: {format_timestamp(max(0, segment_deadline(project, index) - part.end))}"
-            )
+            previous = project.segments[index - 1].end if index else 0
+            leading = format_timestamp(max(0, part.start - previous))
+            trailing = format_timestamp(max(0, segment_deadline(project, index) - part.end))
+            before = f" · Trước: {leading}" if part.start > previous else ""
+            self.pause_label.setText(f"Khoảng lặng sau: {trailing}{before}")
+            self.pause_label.setToolTip(f"Khoảng lặng trước: {leading}\nKhoảng lặng sau: {trailing}")
         else:
-            self.pause_label.setText("")
+            self.pause_label.clear()
+            self.pause_label.setToolTip("")
         for widget, text in (
             (self.original, part.original if part else ""),
             (self.editor, (part.vietnamese or "") if part else ""),
@@ -259,3 +292,16 @@ class ReviewPage(StepPage):
         self.voice.apply_state(state)
         self.play_button.setEnabled(selected and not state.busy)
         self.skip_button.setEnabled(selected and not state.busy)
+
+    def set_timeline_actions(self, can_undo):
+        state = self.state
+        selected = state.selected_part is not None and not state.busy
+        self.timeline_button.setEnabled(selected or (can_undo and not state.busy))
+        self.timeline_actions["time"].setEnabled(selected)
+        self.timeline_actions["split"].setEnabled(selected)
+        self.timeline_actions["merge"].setEnabled(selected and state.selected + 1 < len(state.parts))
+        self.undo_timeline_action.setEnabled(can_undo and not state.busy)
+        available = bool(state.parts) and not state.busy
+        self.subtitle_button.setEnabled(available)
+        self.import_srt_action.setEnabled(available)
+        self.export_srt_action.setEnabled(available and any((part.vietnamese or "").strip() for part in state.parts))

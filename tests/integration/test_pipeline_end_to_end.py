@@ -19,6 +19,7 @@ from videovietdub.core import (
     validate_voice_project,
 )
 from videovietdub.core import translation as translation_package
+from videovietdub.core.subtitles import read_srt
 from videovietdub.core.timeline import preview_segment
 from videovietdub.core.translation import m2m100
 from videovietdub.core.translation.ollama import TranslatorUnavailable
@@ -184,6 +185,69 @@ def test_preview_and_export_share_automatic_segment_speed(video_project, fake_pr
     assert fake_provider.calls == ["a" * 31, "b" * 10]
 
 
+def test_srt_uses_rendered_moments_and_ignores_skipped_segments(video_project, fake_provider, tmp_path):
+    from videovietdub.core import Segment
+
+    project = video_project
+    project.tts_provider, project.voice = "fake", "Giọng thử"
+    project.segments = [
+        Segment(0, 0.4, "skip", ""),
+        Segment(0.9, 1.4, "long", "a" * 24),
+        Segment(1.5, 2.5, "short", "b" * 10),
+    ]
+    timings, quality = [], []
+    folder, _ = export_project(project, tmp_path, lambda _: None, on_timing=timings.append, on_quality=quality.append)
+    cues = read_srt(folder / "Tieng Viet.srt", project.duration)
+    assert len(cues) == 2 and not quality[0].silent_starts
+    assert timings[0].speed > 1 and cues[0].start_ms < 900
+    assert cues[0].start_ms == round(timings[0].placed_start * 1000)
+    assert cues[0].end_ms == round(timings[0].placed_end * 1000)
+    assert [cue.text for cue in cues] == ["a" * 24, "b" * 10]
+
+
+def test_export_synchronizes_delayed_video_with_audio_and_srt(video_project, fake_provider, tmp_path):
+    from videovietdub.core import Segment
+    from videovietdub.core.ffmpeg import ffmpeg
+
+    delayed = tmp_path / "delayed.mp4"
+    source = video_project.video
+    ffmpeg("-itsoffset", "0.4", "-i", source, "-i", source, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", delayed)
+
+    project = video_project
+    prepare_source(project, delayed)
+    assert project.video_offset == pytest.approx(0.4)
+    project.tts_provider, project.voice = "fake", "Giọng thử"
+    project.segments = [Segment(0, 1, "short", "a" * 4)]
+    quality = []
+    output, _ = export_project(project, tmp_path, lambda _: None, on_quality=quality.append)
+
+    cues = read_srt(output / "Tieng Viet.srt", 3.4)
+    assert cues[0].start_ms == 400 and cues[0].end_ms == 600
+    assert not quality[0].silent_starts
+
+
+def test_quality_reports_silent_clip_without_flagging_a_pause(video_project, fake_provider, tmp_path):
+    import wave
+
+    from videovietdub.core import Segment
+
+    project = video_project
+    project.tts_provider, project.voice = "fake", "Giọng thử"
+    project.segments = [Segment(0.5, 1.4, "missing", "Mất tiếng"), Segment(2, 2.8, "skip", "")]
+
+    def generate(text, voice, output, report, cancel=None):
+        with wave.open(str(output), "wb") as audio:
+            audio.setparams((1, 2, 24_000, 0, "NONE", "not compressed"))
+            audio.writeframes(bytes(24_000))
+
+    fake_provider.generate = generate
+    quality = []
+    folder, _ = export_project(project, tmp_path, lambda _: None, on_quality=quality.append)
+    assert (folder / "Tieng Viet.srt").is_file()
+    assert quality[0].silent_starts == (0.5,)
+    assert "00:00.5" in quality[0].summary()
+
+
 def test_validate_voice_project(video_project, fake_whisper):
     transcribe(video_project, lambda update: None)
     with pytest.raises(PipelineError, match="chưa có bản dịch"):
@@ -215,11 +279,11 @@ def test_export_project_writes_mp3_and_mp4(video_project, fake_whisper, fake_m2m
     updates = []
     folder, fast = export_project(video_project, output, lambda update: updates.append(update))
     assert folder.parent == output and folder.name.startswith("Video _thử__ phần 1_2 - Tieng Viet - ")
-    assert sorted(path.name for path in folder.iterdir()) == ["Tieng Viet.mp3", "Tieng Viet.mp4"]
+    assert sorted(path.name for path in folder.iterdir()) == ["Tieng Viet.mp3", "Tieng Viet.mp4", "Tieng Viet.srt"]
     assert fast == []
     with av.open(str(folder / "Tieng Viet.mp4")) as container:
         assert abs(container.duration / av.time_base - 3.0) < 0.2
-    assert [update.label for update in updates if update.stage == "export"][-1] == "Đang xuất MP4 · Tệp 2/2"
+    assert [update.label for update in updates if update.stage == "export"][-1] == "Đang kiểm tra tệp xuất"
     assert [path.name for path in output.iterdir()] == [folder.name]
     assert (video_project.folder / "speech").is_dir()
 

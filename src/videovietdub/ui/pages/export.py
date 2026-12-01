@@ -38,6 +38,9 @@ class ExportPage(StepPage):
         self.output_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.output_label.hide()
         self.content_layout.addWidget(self.output_label)
+        self.quality = widgets.info_banner("")
+        self.quality.hide()
+        self.content_layout.addWidget(self.quality)
         self.content_layout.addStretch(1)
 
         row = QHBoxLayout()
@@ -65,12 +68,18 @@ class ExportPage(StepPage):
             f"Tốc độ dự án: {format_speed(effective_speed(project))}"
         )
 
-    def show_output(self, path):
+    def show_output(self, path, quality=None):
         self.output_label.setText(f"Kết quả: {path}")
         self.output_label.show()
+        if quality is not None:
+            widgets.set_banner(self.quality, quality.summary(), "warning" if quality.silent_starts else "info")
+            self.quality.show()
+        else:
+            self.quality.hide()
 
     def clear_output(self):
         self.output_label.hide()
+        self.quality.hide()
 
     def apply_state(self, state: UiState):
         super().apply_state(state)

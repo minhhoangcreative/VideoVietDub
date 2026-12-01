@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QDialog, QLabel
 import pytest
 
 from videovietdub.core import Progress, Project, Segment, VoiceTiming
@@ -13,6 +13,8 @@ from videovietdub.runtime import FileLock, data_dir, format_timestamp
 from videovietdub.settings import save_voice_setting
 from videovietdub.ui import audio_preview, prompts, theme
 from videovietdub.ui import studio as studio_module
+from videovietdub.ui.dialogs.shortening import ShorteningDialog
+from videovietdub.ui.dialogs.subtitle_import import SubtitleImportDialog
 from videovietdub.ui.mainwindow import MainWindow
 from videovietdub.ui.state import StepId, StepState
 from videovietdub.ui.studio import Studio
@@ -502,7 +504,7 @@ def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypat
 
 def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, qtbot):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
-    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: True)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a, **kw: True)
     monkeypatch.setattr(
         studio_module,
         "check_voice_timing",
@@ -529,6 +531,59 @@ def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, q
     assert not studio.close_timing_report()
 
 
+def test_draft_srt_roundtrip_is_reviewed_on_import(studio, ready_project, qtbot, monkeypatch, tmp_path):
+    studio.analyzed((ready_project, "", []))
+    path = tmp_path / "draft.srt"
+    monkeypatch.setattr(prompts, "choose_srt", lambda *args, **kwargs: str(path))
+    studio.review.export_srt_action.trigger()
+    contents = path.read_text(encoding="utf-8")
+    assert "00:00:00,000 --> 00:00:01,000" in contents and "Xin chào." in contents
+    path.write_text(contents.replace("Xin chào.", "Lời đã sửa trong SRT."), encoding="utf-8")
+
+    class AcceptChanges(SubtitleImportDialog):
+        def exec(self):
+            assert self.changes() == {0: "Lời đã sửa trong SRT."}
+            return QDialog.Accepted
+
+    monkeypatch.setattr(studio_module, "SubtitleImportDialog", AcceptChanges)
+    studio.review.import_srt_action.trigger()
+    settled(qtbot, studio)
+    assert studio.review.editor_text() == "Lời đã sửa trong SRT."
+    assert ready_project.segments[0].end == 1 and ready_project.segments[1].vietnamese == "Bạn khỏe không?"
+    studio.review.undo_timeline_action.trigger()
+    assert studio.review.editor_text() == "Xin chào."
+
+
+def test_shortening_requires_acceptance_and_can_preview(studio, ready_project, qtbot, monkeypatch):
+    from videovietdub.core import timeline
+
+    line = "Như các bạn có thể thấy, đây là pin mới."
+    ready_project.segments[0].vietnamese = line
+    studio.analyzed((ready_project, "", []))
+    timing = VoiceTiming(0, 2.5, 1.0, 2.0, error="quá dài", too_long=True)
+    studio.set_segment_timings([timing])
+    studio.show_timing_report(ready_project, [timing])
+
+    def preview(project, index, part, progress, cancel, *, timing):
+        assert part.vietnamese == "Đây là pin mới." and index == 0
+        return project.folder / "preview-vi.wav", VoiceTiming(0, 1.2, 1.0, 1.25)
+
+    monkeypatch.setattr(timeline, "preview_segment", preview)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a, **kw: True)
+    studio.timing_report.shorten_button.click()
+    settled(qtbot, studio)
+    dialog = studio.window.findChild(ShorteningDialog)
+    assert dialog.isVisible() and ready_project.segments[0].vietnamese == line
+    dialog.preview.click()
+    settled(qtbot, studio)
+    assert studio.played[-1].name == "preview-vi.wav" and "1,25×" in dialog.info.text()
+    assert ready_project.segments[0].vietnamese == line
+    dialog.apply.click()
+    assert studio.review.editor_text() == "Đây là pin mới."
+    studio.review.undo_timeline_action.trigger()
+    assert studio.review.editor_text() == line
+
+
 def test_check_timing_asks_before_using_edge(studio, ready_project, monkeypatch):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: False)
@@ -541,14 +596,15 @@ def test_check_timing_asks_before_using_edge(studio, ready_project, monkeypatch)
 def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeypatch, qtbot):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     asked = []
-    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda parent, title, text: asked.append(text) or True)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda parent, text, title: asked.append(text) or True)
     studio.analyzed((ready_project, "", []))
     target = tmp_path / "out" / "Video - Tieng Viet - abc123"
 
-    def fake_export(project, folder, progress, cancel, *, on_timing=None):
+    def fake_export(project, folder, progress, cancel, *, on_timing=None, on_quality=None):
         target.mkdir(parents=True)
         (target / "Tieng Viet.mp3").write_bytes(b"0")
         (target / "Tieng Viet.mp4").write_bytes(b"0")
+        (target / "Tieng Viet.srt").write_bytes(b"0")
         return target, []
 
     monkeypatch.setattr(studio_module, "export_project", fake_export)
@@ -557,7 +613,7 @@ def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeyp
     settled(qtbot, studio)
     assert studio.export_dir == target and studio.export_page.output_label.isVisibleTo(studio.export_page)
     assert studio.window.sidebar.items[StepId.EXPORT].state == StepState.DONE
-    assert studio.window.activity.status_label.text() == "Đã xuất MP3 và MP4 tiếng Việt"
+    assert studio.window.activity.status_label.text() == "Đã xuất MP3, MP4 và SRT"
     # Editing after export returns the step rail to the review state.
     studio.review.editor.setPlainText("Sửa sau xuất")
     assert studio.stage == "review"
@@ -671,7 +727,7 @@ def test_elapsed_label_follows_the_runner(studio, monkeypatch, qtbot):
 
 def test_sidebar_completion_follows_project_data(studio, ready_project, tmp_path, monkeypatch, qtbot):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
-    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: True)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a, **kw: True)
     items = studio.window.sidebar.items
     studio.analyzed((ready_project, "", []))
     assert items[StepId.TRANSCRIBE].state == StepState.DONE
@@ -684,10 +740,11 @@ def test_sidebar_completion_follows_project_data(studio, ready_project, tmp_path
     # Confirming the export marks the review as complete; a valid output marks the export as complete.
     target = tmp_path / "out" / "Video - Tieng Viet - abc"
 
-    def fake_export(project, folder, progress, cancel, *, on_timing=None):
+    def fake_export(project, folder, progress, cancel, *, on_timing=None, on_quality=None):
         target.mkdir(parents=True)
         (target / "Tieng Viet.mp3").write_bytes(b"0")
         (target / "Tieng Viet.mp4").write_bytes(b"0")
+        (target / "Tieng Viet.srt").write_bytes(b"0")
         return target, []
 
     monkeypatch.setattr(studio_module, "export_project", fake_export)
@@ -703,7 +760,7 @@ def test_sidebar_completion_follows_project_data(studio, ready_project, tmp_path
 
 def test_timing_check_alone_does_not_complete_review(studio, ready_project, monkeypatch, qtbot):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
-    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: True)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a, **kw: True)
     studio.analyzed((ready_project, "", []))
     monkeypatch.setattr(studio_module, "check_voice_timing", lambda *a: [VoiceTiming(0, 0.5, 1.0, 1.0)])
     studio.check_timing()

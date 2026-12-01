@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 import shutil
 
@@ -13,9 +14,14 @@ LOG = logging.getLogger(__name__)
 SAVE_DELAY_MS = 350
 
 
+def _snapshot(parts):
+    return tuple(replace(part, tts_revisions=part.tts_revisions.copy()) for part in parts)
+
+
 class ProjectSession(QObject):
     project_changed = Signal(object)
     segment_changed = Signal(int)
+    segments_edited = Signal(int, int)
     speed_changed = Signal()
     save_status = Signal(str)
     save_failed = Signal(str)
@@ -24,6 +30,7 @@ class ProjectSession(QObject):
         super().__init__(parent)
         self.project = None
         self.lock = None
+        self._undo = []
         self.previews = None  # scratch folder for voice samples, removed when the window closes
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -49,6 +56,7 @@ class ProjectSession(QObject):
 
     def set_project(self, project):
         self.project = project
+        self._undo.clear()
         self.project_changed.emit(project)
 
     def cleanup(self):
@@ -73,6 +81,48 @@ class ProjectSession(QObject):
             self.request_save()
             return True
         return False
+
+    def apply_segment_edits(self, changes, *, selected):
+        """Apply sorted, disjoint edits as one undoable transaction."""
+        records = []
+        segments = self.project.segments
+        for index, count, parts in changes:
+            before = _snapshot(segments[index : index + count])
+            after = _snapshot(parts)
+            if before != after:
+                records.append((index, before, after))
+        if not records:
+            return False
+        for index, before, after in reversed(records):
+            segments[index : index + len(before)] = _snapshot(after)
+        self._undo.append((selected, records))
+        self.segments_edited.emit(records[0][0], selected)
+        self.request_save()
+        return True
+
+    @property
+    def can_undo_segments(self):
+        return bool(self._undo)
+
+    def undo_conflicts(self):
+        if not self._undo:
+            return False
+        offset = 0
+        for index, before, after in self._undo[-1][1]:
+            start = index + offset
+            if tuple(self.project.segments[start : start + len(after)]) != after:
+                return True
+            offset += len(after) - len(before)
+        return False
+
+    def undo_segment_edit(self):
+        if not self._undo:
+            return
+        selected, records = self._undo.pop()
+        for index, before, after in records:
+            self.project.segments[index : index + len(after)] = before
+        self.segments_edited.emit(records[0][0], min(selected, len(self.project.segments) - 1))
+        self.request_save()
 
     def set_project_speed(self, speed):
         if self.project is not None and speed != self.project.speech_speed:

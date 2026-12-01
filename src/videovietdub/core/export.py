@@ -7,10 +7,14 @@ import shutil
 import tempfile
 from uuid import uuid4
 
+from videovietdub.core.export_quality import check_export
 from videovietdub.core.ffmpeg import encode_media
+from videovietdub.core.models import Progress
 from videovietdub.core.speech import voice_rate
+from videovietdub.core.subtitles import DUBBED_SRT, rendered_cues, write_srt
 from videovietdub.core.timeline import render_voice, validate_voice_project
 from videovietdub.runtime.errors import check_cancel
+from videovietdub.runtime.formatting import format_timestamp
 
 LOG = logging.getLogger(__name__)
 
@@ -19,18 +23,30 @@ def safe_title(title):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", title).strip(" .")[:70].rstrip(" .") or "Video"
 
 
-def export_project(project, destination, progress, cancel=None, *, on_timing=None):
-    """Writes Tieng Viet.mp3 and Tieng Viet.mp4 into a new subfolder; returns (folder, fast start times)."""
+def export_project(project, destination, progress, cancel=None, *, on_timing=None, on_quality=None):
+    """Publish a checked MP3, MP4 and SRT together; return (folder, fast start times)."""
     validate_voice_project(project)
     label = f"{safe_title(project.title)} - Tieng Viet - {uuid4().hex[:6]}"
     with tempfile.TemporaryDirectory(prefix="render-", dir=project.folder) as temp:
         timeline = Path(temp) / "voice.pcm"
-        fast = render_voice(project, timeline, progress, cancel, on_timing=on_timing)
+        timings = []
+
+        def collect(timing):
+            timings.append(timing)
+            if on_timing is not None:
+                on_timing(timing)
+
+        fast = render_voice(project, timeline, progress, cancel, on_timing=collect)
         check_cancel(cancel)
         # Stage under a hidden name and rename at the end, so a half-written folder never looks complete.
         staging = Path(tempfile.mkdtemp(prefix=".long-tieng-viet-", dir=destination))
         try:
-            audio_args = ["-f", "s16le", "-ar", voice_rate(project), "-ac", "1", "-i", timeline]
+            rate = voice_rate(project)
+            delay_samples = round(project.video_offset * rate)
+            delay = delay_samples / rate
+            audio_args = ["-f", "s16le", "-ar", rate, "-ac", "1", "-i", timeline]
+            # Pad the AAC track with samples so its origin and the SRT share the same clock.
+            audio_filter = ("-af", f"adelay={delay_samples}S:all=1") if delay_samples else ()
             encode_media(
                 (*audio_args, "-c:a", "libmp3lame", "-q:a", "2", staging / "Tieng Viet.mp3"),
                 project.duration,
@@ -43,8 +59,6 @@ def export_project(project, destination, progress, cancel=None, *, on_timing=Non
                 (
                     "-i",
                     project.video,
-                    "-itsoffset",
-                    f"{project.video_offset:.8f}",
                     *audio_args,
                     "-map",
                     "0:v:0",
@@ -54,6 +68,7 @@ def export_project(project, destination, progress, cancel=None, *, on_timing=Non
                     "copy",
                     "-c:a",
                     "aac",
+                    *audio_filter,
                     "-b:a",
                     "128k",
                     "-metadata:s:a:0",
@@ -62,15 +77,22 @@ def export_project(project, destination, progress, cancel=None, *, on_timing=Non
                     "+faststart",
                     staging / "Tieng Viet.mp4",
                 ),
-                project.duration + project.video_offset,
+                project.duration + delay,
                 progress,
                 "export",
                 "Đang xuất MP4 · Tệp 2/2",
                 cancel,
             )
+            progress(Progress("export", "Đang kiểm tra tệp xuất"))
+            write_srt(staging / DUBBED_SRT, rendered_cues(project, timings, delay))
+            quality = check_export(staging, project.duration, delay, cancel)
             check_cancel(cancel)
             final = destination / label
             staging.rename(final)
+            for stamp in quality.silent_starts:
+                LOG.warning("Export QC %s: no audible Vietnamese speech at %s", final, format_timestamp(stamp))
+            if on_quality is not None:
+                on_quality(quality)
         finally:
             if staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)

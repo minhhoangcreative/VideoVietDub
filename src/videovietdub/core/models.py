@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from videovietdub.runtime.errors import PipelineError
 from videovietdub.tts.base import LOCAL_VOICE
@@ -26,6 +26,8 @@ class VoiceTiming:
     error: str = ""
     too_long: bool = False
     estimated: bool = False
+    placed_start: float | None = None
+    placed_end: float | None = None
 
 
 class VoiceTooLong(PipelineError):
@@ -40,6 +42,7 @@ class Segment:
     vietnamese: str | None = None
     tts_revisions: dict[str, str] = field(default_factory=dict)
     speech_speed: float | None = None
+    id: str = field(default_factory=lambda: uuid4().hex)
 
 
 @dataclass
@@ -81,6 +84,10 @@ class Project:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.pop("version", None) != 1:
             raise PipelineError("Phiên bản tệp dự án không được hỗ trợ.")
+        draft_uri = path.resolve().as_uri()
+        for index, part in enumerate(data["segments"]):
+            if not part.get("id"):
+                part["id"] = uuid5(NAMESPACE_URL, f"{draft_uri}#segment-{index}").hex
         data["segments"] = [Segment(**part) for part in data["segments"]]
         project = cls(folder=path.parent, **data)
         if not project.video.is_file():

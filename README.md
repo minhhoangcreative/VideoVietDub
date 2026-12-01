@@ -1,6 +1,6 @@
 # VideoVietDub
 
-Ứng dụng Windows để lồng tiếng Việt cho video YouTube hoặc video có sẵn trên máy. Bạn có thể sửa bản dịch theo từng mốc thời gian trước khi tạo giọng và xuất MP3, MP4.
+Ứng dụng Windows để lồng tiếng Việt cho video YouTube hoặc video có sẵn trên máy. Bạn có thể sửa bản dịch theo từng mốc thời gian trước khi tạo giọng và xuất MP3, MP4 và SRT.
 
 ## Bắt đầu
 
@@ -21,8 +21,8 @@ cd VideoVietDub
 1. Dán link YouTube và bấm **Tải và dịch**, hoặc bấm **Chọn video trên máy…**.
 2. Kiểm tra lời gốc và sửa bản dịch tiếng Việt theo từng đoạn. Ứng dụng tự lưu bản nháp.
 3. Chọn giọng, nghe mẫu và chỉnh tốc độ đọc cho cả dự án hoặc từng đoạn, tối đa **2×**.
-4. Bấm **Kiểm tra độ dài** để xem các đoạn cần rút gọn. Bấm đúp một dòng trong báo cáo để mở đúng đoạn.
-5. Bấm **Chốt bản dịch và xuất…**, rồi mở thư mục kết quả để lấy MP3 và MP4. Bạn có thể chọn thư mục làm việc, thư mục xuất và thư mục model AI trong **Cài đặt**.
+4. Dùng **Chỉnh đoạn** để đổi mốc, tách, gộp hoặc hoàn tác. **Phụ đề SRT** có lệnh xuất bản nháp và nhập lại lời Việt. Mở **Kiểm tra độ dài** để xem các dòng báo đỏ và yêu cầu **Gợi ý rút gọn**.
+5. Bấm **Chốt bản dịch và xuất…**, rồi mở thư mục kết quả để lấy MP3, MP4 và SRT theo mốc giọng lồng. Bạn có thể chọn thư mục làm việc, thư mục xuất và thư mục model AI trong **Cài đặt**.
 
 ## Nhận diện, dịch và tạo giọng
 
@@ -32,7 +32,7 @@ cd VideoVietDub
 | Nhận diện ngôn ngữ và chép lời | Faster Whisper |
 | Dịch sang tiếng Việt | TranslateGemma 4B qua Ollama hoặc M2M100 |
 | Tạo giọng | VieNeu-TTS v3 Turbo, VieNeu-TTS v3 Nano, Piper hoặc Microsoft Edge TTS |
-| Giao diện | PySide6 (Qt 6), thanh bên điều hướng theo 6 bước |
+| Giao diện | PySide6 (Qt 6), thanh bên điều hướng theo 5 bước |
 | Xuất tệp | FFmpeg |
 
 Chọn **M2M100** nếu cần bộ dịch nhẹ hơn. VieNeu và Piper tạo giọng trên máy sau khi tải mô hình. Microsoft Edge TTS cần Internet và gửi văn bản cần đọc đến dịch vụ Microsoft.
@@ -73,7 +73,7 @@ VideoVietDub/
 │   │   └── translation/        TranslateGemma (Ollama) và M2M100
 │   ├── tts/                    Edge TTS, Piper, VieNeu (tiến trình con)
 │   ├── settings/               thư mục làm việc / xuất, giọng và bộ dịch đã chọn
-│   └── ui/                     PySide6: header, thanh bên 6 bước, project header, status bar, từng trang
+│   └── ui/                     PySide6: header, thanh bên 5 bước, project header, status bar, từng trang
 │       ├── theme.py            design token Light Theme (màu, chữ, khoảng cách, QSS)
 │       ├── icons/              bộ icon SVG Lucide (ISC) dùng offline
 │       └── branding/           icon ứng dụng nạp tại runtime

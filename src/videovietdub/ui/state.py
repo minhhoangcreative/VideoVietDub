@@ -120,11 +120,11 @@ class UiState:
         return self.project is not None and self.pending and not self.busy
 
 
-OUTPUT_FILES = ("Tieng Viet.mp3", "Tieng Viet.mp4")
+OUTPUT_FILES = ("Tieng Viet.mp3", "Tieng Viet.mp4", "Tieng Viet.srt")
 
 
 def output_is_valid(folder):
-    """An export folder counts as done only when both files exist and are non-empty."""
+    """An export folder counts as done only when the media and SRT exist and are non-empty."""
     if folder is None:
         return False
     return all((Path(folder) / name).is_file() and (Path(folder) / name).stat().st_size > 0 for name in OUTPUT_FILES)
@@ -138,7 +138,7 @@ def project_step_states(project, *, clips_ready=False, export_dir=None, review_c
     - Duyệt bản dịch: the user confirmed the translation for export ("chốt bản dịch"); translations merely
       existing, or passing the timing check, do not count.
     - Tạo giọng: every clip for the current provider/voice/text has been generated.
-    - Xuất tệp: the export folder holds a non-empty MP3 and MP4.
+    - Xuất tệp: the export folder holds a non-empty MP3, MP4 and SRT.
     """
     states = {}
     if project is None or not project.segments:

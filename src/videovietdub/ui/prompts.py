@@ -64,3 +64,17 @@ def choose_folder(parent: QWidget, current: Path, title: str) -> str:
     options = QFileDialog.Options() if not _offscreen() else QFileDialog.DontUseNativeDialog
     start = current if current.is_dir() else current.parent
     return QFileDialog.getExistingDirectory(parent, title, str(start), options=options)
+
+
+def choose_srt(parent: QWidget, initial: Path, *, save=False) -> str:
+    options = QFileDialog.Options() if not _offscreen() else QFileDialog.DontUseNativeDialog
+    filters = "Phụ đề SubRip (*.srt)"
+    if not save:
+        path, _ = QFileDialog.getOpenFileName(parent, "Chọn tệp SRT bản nháp", str(initial), filters, options=options)
+        return path
+    dialog = QFileDialog(parent, "Xuất SRT để sửa", str(initial.parent), filters)
+    dialog.setOptions(options)
+    dialog.setAcceptMode(QFileDialog.AcceptSave)
+    dialog.setDefaultSuffix("srt")
+    dialog.selectFile(initial.name)
+    return dialog.selectedFiles()[0] if dialog.exec() else ""

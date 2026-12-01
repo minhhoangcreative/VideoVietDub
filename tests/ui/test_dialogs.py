@@ -1,15 +1,18 @@
 """Dialogs built on the design system: folder settings, the recent-project picker and the timing report."""
 
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QPushButton
 import pytest
 
 from videovietdub.core import Project, Segment, VoiceTiming
+from videovietdub.core.subtitles import Cue
 from videovietdub.runtime import data_dir
 from videovietdub.settings import FolderSettings
 from videovietdub.ui import prompts
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
+from videovietdub.ui.dialogs.segment_edit import SegmentEditDialog
 from videovietdub.ui.dialogs.settings import SettingsDialog
+from videovietdub.ui.dialogs.subtitle_import import SubtitleImportDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
 
 pytestmark = pytest.mark.gui
@@ -104,6 +107,50 @@ def test_open_project_dialog_lists_and_selects(qtbot, tmp_path):
 # --- Timing report ----------------------------------------------------------------------------------------
 
 
+def test_timeline_dialog_validates_and_previews_edits(qtbot, sample_project):
+    project = sample_project
+    project.segments[0].vietnamese = "Xin chào."
+    project.segments[1].vietnamese = "Bạn khỏe không?"
+    dialog = SegmentEditDialog(project, 0, "time")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.end.setText("00:01.2")
+    dialog.accept()
+    assert dialog.result() != QDialog.Accepted and "chồng" in dialog.error.text()
+    dialog.end.setText("00:00.8")
+    dialog.accept()
+    assert dialog.result() == QDialog.Accepted
+    assert dialog.replacement[0].end == 0.8 and dialog.replacement[0].id == project.segments[0].id
+
+    split = SegmentEditDialog(project, 0, "split")
+    qtbot.addWidget(split)
+    split.accept()
+    assert split.result() == QDialog.Accepted and len(split.replacement) == 2
+    assert split.replacement[0].end == split.replacement[1].start == 0.5
+
+    merge = SegmentEditDialog(project, 0, "merge")
+    qtbot.addWidget(merge)
+    assert "Xin chào.\nBạn khỏe không?" in merge.translations[0].toPlainText()
+    merge.accept()
+    assert merge.result() == QDialog.Accepted and merge.replacement[0].end == 2
+    assert len(project.segments) == 3
+
+
+def test_subtitle_preview_supports_manual_assignment_and_keeps_unchanged_lines(qtbot, sample_project):
+    sample_project.segments[0].vietnamese = "A\n\nB"
+    cues = [Cue(1, 0, 1000, "A\nB"), Cue(2, 1050, 1950, "Lời mới")]
+    dialog = SubtitleImportDialog(sample_project, cues, [0, None])
+    qtbot.addWidget(dialog)
+    assert dialog.changes() == {} and not dialog.apply_button.isEnabled()
+    dialog.table.selectRow(1)
+    dialog.assignment.setCurrentIndex(dialog.assignment.findData(0))
+    assert "đã ghép" in dialog.status.text() and dialog.changes() == {}
+    dialog.assignment.setCurrentIndex(dialog.assignment.findData(1))
+    assert dialog.changes() == {1: "Lời mới"} and dialog.apply_button.isEnabled()
+    dialog.reject()
+    assert sample_project.segments[1].vietnamese is None
+
+
 def test_timing_report_dialog_details_and_jumps(qtbot, tmp_path):
     project = Project(tmp_path, "t", "x.mp4", segments=[Segment(0, 1, "a", "A"), Segment(1, 2, "b", "B")])
     results = [VoiceTiming(0, 0.5, 1.0, 1.0), VoiceTiming(1, 2.5, 1.0, 2.0, error="quá dài", too_long=True)]
@@ -118,4 +165,9 @@ def test_timing_report_dialog_details_and_jumps(qtbot, tmp_path):
     with qtbot.waitSignal(dialog.jump_to) as blocker:
         buttons(dialog)["Đến đoạn"].click()
     assert blocker.args == [0]  # the selected row (index 1) is segment 0
-    assert set(buttons(dialog)) == {"Đến đoạn", "Đóng"}
+    assert set(buttons(dialog)) == {"Đến đoạn", "Đóng", "Gợi ý rút gọn"}
+    assert not dialog.shorten_button.isEnabled()
+    dialog.table.selectRow(0)
+    with qtbot.waitSignal(dialog.shorten_requested) as signal:
+        dialog.shorten_button.click()
+    assert signal.args == [results[1]]
