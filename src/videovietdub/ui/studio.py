@@ -1,0 +1,844 @@
+"""The controller: owns the open project, runs pipeline tasks and keeps every page in sync with the state."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+import logging
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtWidgets import QDialog
+
+from videovietdub.core import (
+    TRANSLATORS,
+    Progress,
+    Project,
+    Segment,
+    analyze,
+    check_voice_timing,
+    create_project,
+    effective_speed,
+    export_project,
+)
+from videovietdub.runtime import APP_ROOT, PipelineError, data_dir, format_timestamp
+from videovietdub.settings import (
+    FolderSettings,
+    load_translator_setting,
+    load_voice_setting,
+    save_translator_setting,
+    save_voice_setting,
+)
+from videovietdub.tts import PROVIDERS
+from videovietdub.ui import audio_preview, prompts
+from videovietdub.ui.dialogs.open_project import OpenProjectDialog
+from videovietdub.ui.dialogs.settings import SettingsDialog
+from videovietdub.ui.dialogs.timing_report import TimingReportDialog
+from videovietdub.ui.mainwindow import MainWindow
+from videovietdub.ui.pages.export import ExportPage
+from videovietdub.ui.pages.review import ReviewPage
+from videovietdub.ui.pages.source import SourcePage
+from videovietdub.ui.pages.transcribe import TranscribePage, TranslatePage
+from videovietdub.ui.pages.voice import VOICE_HINT, VoicePage
+from videovietdub.ui.project_session import ProjectSession
+from videovietdub.ui.state import StepId, UiState, stage_states
+from videovietdub.ui.tasks import TaskRunner
+
+LOG = logging.getLogger(__name__)
+GENDERS = {"male": "Nam", "female": "Nữ"}
+ALL = "Tất cả"
+SAMPLE_TEXT = "Xin chào, đây là bản nghe thử giọng lồng tiếng Việt."
+PROVIDER_KEYS = {provider.label: key for key, provider in PROVIDERS.items()}
+TRANSLATOR_KEYS = {label: key for key, label in TRANSLATORS.items()}
+TRANSLATOR_HINTS = {
+    "gemma": "TranslateGemma 4B dịch theo ngữ cảnh ngay trên máy qua Ollama. Lần đầu tự cài Ollama và tải mô hình.",
+    "m2m100": "M2M100 418M dịch nhanh trên CPU. Dùng khi Ollama không chạy được.",
+}
+TRANSLATE_HINT = "Bạn có thể bấm Phân tích / dịch tiếp để thử lại. Nếu Ollama không chạy được, chọn M2M100 ở Bộ dịch."
+
+
+class Studio(QObject):
+    def __init__(self, window: MainWindow, runner=None, session=None):
+        super().__init__(window)
+        self.window = window
+        window.studio = self
+        self.runner = runner or TaskRunner(self)
+        self.session = session or ProjectSession(self)
+        self.session.previews = data_dir() / "speech-previews" / str(os.getpid())
+        self.folders = FolderSettings.load()
+        self.timing_report = None
+        self.selected = None
+        self.export_dir = None
+        self.current_callback = None
+        self.interrupted_project = None
+        self.notes = []
+        self.stage = ""
+        self.stage_state = ""
+        self.operation = None
+        self.mode = "Cân bằng"
+        self.translator = load_translator_setting()
+        self.provider_key, self.voice = load_voice_setting()
+        self.gender = ALL
+        self.region = ALL
+        self.voice_catalog = {key: PROVIDERS[key].voices(None) for key in ("edge", "piper")}
+        self.state = UiState()
+
+        self.source = SourcePage()
+        self.transcribe = TranscribePage()
+        self.translate = TranslatePage()
+        self.review = ReviewPage()
+        self.voice_page = VoicePage()
+        self.export_page = ExportPage()
+        self.pages = (self.source, self.transcribe, self.translate, self.review, self.voice_page, self.export_page)
+        for page in self.pages:
+            window.add_page(page)
+        self._wire()
+
+        labels = tuple(TRANSLATORS.values())
+        self.source.set_translators(labels)
+        self.translate.set_translators(labels)
+        self.set_translator(self.translator, save=False)
+        self.source.set_mode(self.mode)
+        self.voice_page.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[self.provider_key].label)
+        self.refresh_voices()
+        self.window.show_page(StepId.SOURCE)
+        self.show_progress(Progress("", "Sẵn sàng", detail="Dán link YouTube hoặc chọn video trên máy."), "idle")
+        self.controls()
+        self.elapsed_timer = QTimer(self)
+        self.elapsed_timer.setInterval(250)
+        self.elapsed_timer.timeout.connect(self.update_elapsed)
+        self.elapsed_timer.start()
+
+    def _wire(self):
+        window = self.window
+        window.sidebar.navigate.connect(self.show_page)
+        for page in self.pages:
+            page.navigate.connect(self.show_page)
+        source = self.source
+        source.start_requested.connect(self.start_youtube)
+        source.local_requested.connect(self.start_local)
+        source.mode_changed.connect(self.change_mode)
+        source.translator_changed.connect(self.translator_label_changed)
+        self.transcribe.retry_requested.connect(self.retry)
+        self.translate.retry_requested.connect(self.retry)
+        self.translate.translator_changed.connect(self.translator_label_changed)
+        review = self.review
+        review.selection_changed.connect(self.select_part)
+        review.text_edited.connect(self.store_edit)
+        review.play_requested.connect(self.play)
+        review.skip_requested.connect(self.skip)
+        review.project_speed_changed.connect(self.change_project_speed)
+        review.part_speed_changed.connect(self.change_part_speed)
+        voice = self.voice_page
+        voice.provider_changed.connect(self.change_provider)
+        voice.voice_changed.connect(self.change_voice)
+        voice.gender_changed.connect(self.filter_voices)
+        voice.region_changed.connect(self.filter_voices)
+        voice.load_voices_requested.connect(self.load_provider_voices)
+        voice.sample_requested.connect(lambda: self.play_voice(sample=True))
+        voice.timing_requested.connect(self.check_timing)
+        voice.part_voice_requested.connect(self.play_voice)
+        voice.regenerate_requested.connect(lambda: self.play_voice(regenerate=True))
+        self.export_page.export_requested.connect(self.export)
+        self.export_page.open_results_requested.connect(self.open_results)
+        window.new_window_button.clicked.connect(self.open_new_window)
+        window.recent_button.clicked.connect(self.open_recent)
+        window.settings_button.clicked.connect(self.open_settings)
+        window.activity.cancel_clicked.connect(self.cancel_task)
+        runner = self.runner
+        runner.progress.connect(self.on_progress)
+        runner.done.connect(self.on_done)
+        runner.failed.connect(self.on_failed)
+        runner.cancelled.connect(self.on_cancelled)
+        runner.busyChanged.connect(lambda _busy: self.controls())
+        session = self.session
+        session.project_changed.connect(self.on_project_changed)
+        session.segment_changed.connect(self.on_segment_changed)
+        session.speed_changed.connect(self.on_speed_changed)
+        session.save_status.connect(self.review.set_save_status)
+        session.save_failed.connect(lambda text: prompts.error(self.window, text))
+
+    # --- state ---------------------------------------------------------------------------------------
+
+    def controls(self):
+        busy = self.runner.busy
+        self.state = UiState(
+            busy=busy,
+            project=self.session.project,
+            selected=self.selected,
+            voice_ready=self.voice_ready(),
+            provider_loaded=self.provider_key in self.voice_catalog,
+            cancel_available=self.runner.can_cancel,
+        )
+        for page in self.pages:
+            page.set_context(self.state)
+        self.window.set_enabled(not busy)
+        self.window.activity.apply_state(self.state)
+
+    def voice_ready(self):
+        return bool(self.voice and self.voice in self.voice_page.voice_ids)
+
+    def show_page(self, step_id):
+        self.refresh_summaries()
+        self.window.show_page(step_id)
+
+    def refresh_summaries(self):
+        project = self.session.project
+        self.source.show_project(project)
+        self.transcribe.show_project(project, rapid=self.mode == "Nhanh")
+        self.translate.show_project(project, self.notes)
+        self.export_page.show_project(project, PROVIDERS[project.provider_key].label if project is not None else "")
+
+    def show_progress(self, update, state="running"):
+        if update.stage != "preview" and (update.stage, state) != (self.stage, self.stage_state):
+            self.stage, self.stage_state = update.stage, state
+            self.window.sidebar.set_states(stage_states(update.stage, state))
+        self.window.activity.show(update, state)
+
+    def update_elapsed(self):
+        self.window.activity.set_elapsed(self.runner.elapsed_text() if self.runner.busy else "")
+
+    # --- project -------------------------------------------------------------------------------------
+
+    def on_project_changed(self, project):
+        self.review.set_project(project)
+        self.selected = None
+        key = project.provider_key if project.provider_key in PROVIDERS else "edge"
+        self.select_provider(key, project.voice)
+        self.window.set_project_title(project.title)
+        self.update_metadata()
+        self.refresh_summaries()
+        if project.segments:
+            self.review.select_row(0)
+        else:
+            self.show_part()
+        self.review.set_save_status("Đã lưu trên máy")
+        if key in self.voice_catalog:
+            self.change_voice(self.voice, save_preference=False)
+        else:
+            QTimer.singleShot(
+                0,
+                lambda: (
+                    self.load_provider_voices(save_preference=False)
+                    if self.session.project is project and self.provider_key == key
+                    else None
+                ),
+            )
+        self.controls()
+
+    def show_project(self, project):
+        # New projects always claim a fresh folder; open_recent() refuses the ones open in other windows.
+        self.session.claim(project)
+        self.close_timing_report()
+        self.session.set_project(project)
+
+    def update_metadata(self):
+        project = self.session.project
+        if project is None:
+            self.window.set_metadata("")
+            return
+        name = "Chưa nhận diện"
+        if project.language:
+            from langcodes import Language
+
+            name = Language.get(project.language).display_name("vi").capitalize()
+            name = f"{name} ({project.language}, {project.confidence:.0%})"
+        pending = sum(part.vietnamese is None for part in project.segments)
+        suffix = f"  ·  {pending} đoạn chưa có bản dịch" if pending else ""
+        self.window.set_metadata(
+            f"Ngôn ngữ chính: {name}  ·  {format_timestamp(project.duration)}  ·  {len(project.segments)} đoạn{suffix}"
+        )
+
+    def select_part(self, index):
+        if self.runner.busy or index is None or index == self.selected:
+            return
+        self.store_edit()
+        self.selected = index
+        self.show_part()
+
+    def show_part(self):
+        project = self.session.project
+        part = project.segments[self.selected] if project is not None and self.selected is not None else None
+        self.review.show_part(project, self.selected)
+        if part is None:
+            self.voice_page.set_selected("Chưa chọn đoạn")
+        else:
+            text = " ".join((part.vietnamese or part.original).split())
+            span = f"{format_timestamp(part.start)} → {format_timestamp(part.end)}"
+            self.voice_page.set_selected(f"Đoạn {span}  ·  {text}")
+        self.controls()
+
+    def store_edit(self):
+        if self.runner.busy or self.selected is None:
+            return
+        text = self.review.editor_text()
+        if self.session.set_segment_text(self.selected, text):
+            self.update_part()
+
+    def on_segment_changed(self, row):
+        self.review.model.refresh_row(row)
+        self.update_metadata()
+
+    def update_part(self):
+        if self.stage == "export" or (
+            self.stage == "translate" and all(part.vietnamese is not None for part in self.session.project.segments)
+        ):
+            self.show_review()
+        self.controls()
+
+    def skip(self):
+        if self.runner.busy or self.selected is None:
+            return
+        self.session.set_segment_text(self.selected, "", force=True)
+        self.update_part()
+        self.show_part()
+
+    def on_speed_changed(self):
+        self.review.set_project_speed(self.session.project.speech_speed)
+
+    def change_project_speed(self, speed):
+        if self.runner.busy or self.session.project is None:
+            return
+        self.session.set_project_speed(speed)
+        self.after_speed_change()
+
+    def change_part_speed(self, speed):
+        if self.runner.busy or self.selected is None:
+            return
+        self.session.set_segment_speed(self.selected, speed)
+        self.after_speed_change()
+        self.review.show_part(self.session.project, self.selected)
+
+    def after_speed_change(self):
+        if self.close_timing_report() or self.stage == "export":
+            self.show_review()
+
+    def show_review(self):
+        self.show_progress(
+            Progress(
+                "review",
+                "Bản nháp sẵn sàng để duyệt",
+                detail="Sửa tiếng Việt theo từng đoạn rồi bấm Chốt bản dịch và xuất.",
+            ),
+            "waiting",
+        )
+
+    # --- voices --------------------------------------------------------------------------------------
+
+    def select_provider(self, key, voice=""):
+        self.provider_key = key
+        self.voice = voice
+        self.gender = ALL
+        self.region = ALL
+        self.voice_page.set_providers(tuple(PROVIDER_KEYS), PROVIDERS[key].label)
+        self.refresh_voices()
+
+    def refresh_voices(self):
+        catalog = self.voice_catalog.get(self.provider_key, ())
+        genders = tuple(dict.fromkeys(GENDERS[v.gender] for v in catalog if v.gender in GENDERS))
+        regions = tuple(dict.fromkeys(v.region for v in catalog if v.region))
+        matched = [
+            voice
+            for voice in catalog
+            if (self.gender == ALL or GENDERS.get(voice.gender) == self.gender)
+            and (self.region == ALL or voice.region == self.region)
+        ]
+        ids = tuple(voice.id for voice in matched)
+        if catalog and self.voice not in ids:
+            self.voice = next((voice.id for voice in matched if voice.default), ids[0] if ids else "")
+        self.voice_page.set_filters(
+            (ALL, *genders) if genders else (), (ALL, *regions) if regions else (), self.gender, self.region
+        )
+        self.voice_page.set_voices(ids, self.voice)
+        self.controls()
+
+    def change_provider(self, label):
+        key = PROVIDER_KEYS[label]
+        preferred, voice = load_voice_setting()
+        self.select_provider(key, voice if preferred == key else "")
+        if key in self.voice_catalog:
+            self.change_voice(self.voice)
+        else:
+            self.load_provider_voices()
+
+    def load_provider_voices(self, *, save_preference=True):
+        key = self.provider_key
+        if self.runner.busy or key in self.voice_catalog:
+            return
+
+        def task(progress, cancel):
+            return PROVIDERS[key].voices(lambda detail: progress(Progress("preview", detail)), cancel)
+
+        def ready(voices):
+            self.voice_catalog[key] = voices
+            self.refresh_voices()
+            self.change_voice(self.voice, save_preference=save_preference)
+            self.show_progress(Progress("preview", f"Đã nạp {len(voices)} giọng đọc"), "idle")
+
+        self.run_task(task, ready, "preview", cancellable=True, hint=VOICE_HINT)
+
+    def filter_voices(self, _text):
+        self.gender = self.voice_page.gender_box.currentText()
+        self.region = self.voice_page.region_box.currentText()
+        self.refresh_voices()
+        self.change_voice(self.voice)
+
+    def change_voice(self, voice, *, save_preference=True):
+        if not voice:
+            return
+        key = self.provider_key
+        if save_preference:
+            save_voice_setting(key, voice)
+        project = self.session.project
+        if project is not None:
+            if (key, voice) == (project.provider_key, project.voice):
+                return
+            project.tts_provider = key
+            project.voice = voice
+            self.session.request_save()
+            if self.stage == "export":
+                self.show_review()
+
+    # --- processing mode and translator -----------------------------------------------------------------
+
+    def hint_text(self):
+        mode = (
+            "Chép lời nhanh hơn, có thể cần sửa nhiều hơn ở đoạn khó."
+            if self.mode == "Nhanh"
+            else "Ưu tiên chất lượng chép lời và dịch."
+        )
+        return f"{mode} {TRANSLATOR_HINTS[self.translator]}"
+
+    def change_mode(self, mode):
+        self.mode = mode
+        self.source.set_hint(self.hint_text())
+        self.transcribe.show_project(self.session.project, rapid=mode == "Nhanh")
+
+    def set_translator(self, key, *, save=True):
+        self.translator = key
+        self.source.set_translator(TRANSLATORS[key])
+        self.translate.set_translator(TRANSLATORS[key])
+        self.source.set_hint(self.hint_text())
+        if save:
+            save_translator_setting(key)
+
+    def translator_label_changed(self, label):
+        self.set_translator(TRANSLATOR_KEYS[label])
+
+    def confirm_downloads(self, translator):
+        """Asks before the one-time Ollama and model download. False means stop here."""
+        from videovietdub.core.translation import pending_downloads
+
+        if translator != "gemma":
+            return True
+        items = pending_downloads()
+        if not items:
+            return True
+        choice = prompts.ask_yes_no_cancel(
+            self.window,
+            "Tải TranslateGemma",
+            "Lần đầu dùng TranslateGemma 4B cần tải về máy, chỉ một lần:\n\n"
+            + "\n".join(f"• {item}" for item in items)
+            + "\n\nCó: tải ngay.  Không: dùng M2M100 cho video này.  Hủy bỏ: không làm gì.",
+        )
+        if choice is None:
+            return False
+        if not choice:
+            self.set_translator("m2m100")
+        return True
+
+    # --- tasks ---------------------------------------------------------------------------------------
+
+    def run_task(self, task, callback, stage, *, cancellable=False, hint=None):
+        if self.runner.busy:
+            return
+        self.store_edit()
+        if not self.session.save_now():
+            return
+        self.operation = stage
+        self.current_callback = callback
+        self.show_progress(Progress(stage, "Đang bắt đầu"))
+        if self.runner.run(task, stage=stage, cancellable=cancellable, hint=hint):
+            self.window.activity.set_elapsed("Đã chạy 00:00")
+            self.controls()
+
+    def on_progress(self, update):
+        if not self.runner.cancel_requested:
+            self.show_progress(update)
+
+    def on_done(self, result):
+        callback, self.current_callback = self.current_callback, None
+        if callback is not None:
+            callback(result)
+        self.controls()
+
+    def on_failed(self, label):
+        self.current_callback = None
+        stage = "preview" if self.operation == "preview" else self.stage
+        self.show_progress(
+            Progress(stage, "Thao tác bị gián đoạn", detail="Xem thông báo lỗi để biết bước cần xử lý."), "error"
+        )
+        prompts.error(self.window, label)
+
+    def on_cancelled(self):
+        self.current_callback = None
+        # A cancelled analysis still shows the saved project so the user can continue from it.
+        project = self.interrupted_project if self.operation == "source" else self.session.project
+        self.interrupted_project = None
+        if self.operation in ("source", "transcribe", "translate") and project is not None:
+            self.analyzed((project, "", []))
+        elif self.operation != "preview":
+            self.show_review()
+        self.show_progress(
+            Progress("preview", "Đã hủy tác vụ", detail="Bản dịch và các đoạn đã tạo vẫn được lưu."), "idle"
+        )
+
+    def cancel_task(self):
+        if self.runner.can_cancel:
+            self.runner.cancel()
+            self.window.activity.status_label.setText("Đang hủy tác vụ…")
+            self.controls()
+
+    # --- source and analysis ----------------------------------------------------------------------------
+
+    def start_youtube(self, url):
+        from videovietdub.core import youtube_url
+
+        if self.runner.busy:
+            return
+        try:
+            url = youtube_url(url)
+        except PipelineError as error:
+            prompts.warning(self.window, str(error))
+            return
+        self.start_project(url, False)
+
+    def start_local(self):
+        if self.runner.busy:
+            return
+        path = prompts.choose_video(self.window)
+        if path:
+            self.start_project(path, True)
+
+    def start_project(self, origin, is_local):
+        rapid = self.mode == "Nhanh"
+        translator = self.translator
+        if not self.confirm_downloads(translator):
+            return
+        workspace = self.folders.workspace
+        key, voice = self.provider_key, self.voice
+        self.interrupted_project = None
+
+        def task(progress, cancel):
+            from videovietdub.runtime import check_cancel
+
+            project = create_project(origin, is_local, progress, workspace=workspace)
+            project.tts_provider, project.voice = key, voice
+            project.save()
+            # From here a cancel keeps the downloaded video: the saved project can resume later.
+            self.interrupted_project = project
+            check_cancel(cancel)
+            return analyze(project, progress, rapid=rapid, translator=translator, cancel=cancel)
+
+        self.run_task(task, self.analyzed, "source", cancellable=True, hint=TRANSLATE_HINT)
+
+    def analyzed(self, result):
+        project, error, notes = result
+        self.notes = list(notes)
+        self.export_dir = None
+        self.export_page.clear_output()
+        self.show_project(project)
+        if error:
+            self.show_progress(
+                Progress(self.stage, "Cần xử lý thêm", detail="Dự án đã lưu. Bạn có thể tiếp tục phân tích hoặc dịch."),
+                "error",
+            )
+            self.show_page(StepId.REVIEW if project.segments else StepId.TRANSCRIBE)
+            prompts.warning(self.window, "\n\n".join([error, *notes]))
+            return
+        if not project.segments:
+            self.show_progress(
+                Progress("transcribe", "Chờ chép lời", detail="Bấm Phân tích / dịch tiếp để tạo bản nháp."), "waiting"
+            )
+            self.show_page(StepId.TRANSCRIBE)
+        elif any(part.vietnamese is None for part in project.segments):
+            self.show_progress(
+                Progress(
+                    "translate", "Còn đoạn chưa dịch", detail="Bạn có thể dịch tiếp hoặc nhập tiếng Việt trực tiếp."
+                ),
+                "waiting",
+            )
+            self.show_page(StepId.TRANSLATE)
+        else:
+            self.show_review()
+            self.show_page(StepId.REVIEW)
+        if notes:
+            prompts.warning(self.window, "\n\n".join(notes))
+
+    def retry(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        rapid = self.mode == "Nhanh"
+        translator = self.translator
+        if not self.confirm_downloads(translator):
+            return
+        stage = "translate" if project.segments else "transcribe"
+
+        def task(progress, cancel):
+            return analyze(project, progress, rapid=rapid, translator=translator, cancel=cancel)
+
+        self.run_task(task, self.analyzed, stage, cancellable=True, hint=TRANSLATE_HINT)
+
+    # --- windows, projects and settings -------------------------------------------------------------
+
+    def open_new_window(self):
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        try:
+            subprocess.Popen(
+                [
+                    str(pythonw if pythonw.is_file() else sys.executable),
+                    "-X",
+                    "utf8",
+                    "-B",
+                    "-m",
+                    "videovietdub",
+                    str(self.window.offset + 1),
+                ],
+                cwd=str(APP_ROOT),
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError:
+            LOG.exception("Could not open a new window")
+            prompts.error(self.window, "Không mở được cửa sổ mới.")
+
+    def open_recent(self):
+        if self.runner.busy:
+            return
+        self.store_edit()
+        if not self.session.save_now():
+            return
+        paths = self.folders.recent_projects()
+        if not paths:
+            prompts.info(self.window, "Chưa có dự án đã lưu.")
+            return
+        projects = []
+        for path in paths:
+            try:
+                projects.append(Project.load(path))
+            except Exception:
+                LOG.exception("Could not read %s", path)
+        if not projects:
+            prompts.info(self.window, "Không đọc được dự án đã lưu nào. Xem app.log để biết chi tiết.")
+            return
+        dialog = OpenProjectDialog(projects, self.window)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        project = dialog.selected_project()
+        if project is None:
+            return
+        if not self.session.claim(project):
+            prompts.info(self.window, "Dự án này đang mở ở cửa sổ khác. Hãy dùng cửa sổ đó.")
+            return
+        self.window.activity.set_elapsed("")
+        self.analyzed((project, "", []))
+
+    def open_settings(self):
+        if self.runner.busy:
+            return
+        previous = self.folders
+        dialog = SettingsDialog(self.folders, self.window)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        settings = dialog.result_settings()
+        try:
+            for folder in (settings.workspace, settings.output):
+                folder.mkdir(parents=True, exist_ok=True)
+            settings.save()
+        except OSError:
+            LOG.exception("Could not save folder settings")
+            prompts.error(self.window, "Không lưu được. Hãy kiểm tra quyền ghi thư mục.", "Cài đặt thư mục")
+            return
+        if settings.output != previous.output:
+            self.export_dir = None
+            self.export_page.clear_output()
+        self.folders = settings
+
+    def open_results(self):
+        folder = self.export_dir if self.export_dir is not None and self.export_dir.is_dir() else self.folders.output
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(folder)
+        except OSError:
+            LOG.exception("Could not open result folder")
+            prompts.error(self.window, f"Không mở được thư mục kết quả.\n{folder}")
+
+    def close(self):
+        """Returns False when the window must stay open."""
+        if self.runner.busy:
+            prompts.info(self.window, "Hãy đợi thao tác hiện tại hoàn tất trước khi đóng.")
+            return False
+        self.store_edit()
+        if not self.session.save_now():
+            return False
+        audio_preview.stop()
+        self.session.cleanup()
+        return True
+
+    # --- previews and reports ---------------------------------------------------------------------------
+
+    def play(self):
+        project = self.session.project
+        part = project.segments[self.selected] if project is not None and self.selected is not None else None
+        if part is None or self.runner.busy:
+            return
+        preview = project.folder / "preview.wav"
+        audio_preview.stop()
+
+        def task(progress):
+            from videovietdub.core import preview_source
+
+            progress(Progress("preview", "Đang chuẩn bị âm thanh gốc"))
+            preview_source(project, part, preview)
+            return preview
+
+        def ready(path):
+            audio_preview.play(path)
+            self.show_progress(Progress("preview", f"Đã mở đoạn gốc từ {format_timestamp(part.start)}"), "idle")
+
+        self.run_task(task, ready, "preview")
+
+    def play_voice(self, *, sample=False, regenerate=False):
+        from videovietdub.core import preview_voice, regenerate_segment
+
+        self.store_edit()
+        key, voice = self.provider_key, self.voice
+        project = self.session.project
+        if sample:
+            speed = effective_speed(project) if project is not None else 1.0
+            project = Project(
+                self.session.previews, "Nghe giọng mẫu", "", voice=voice, tts_provider=key, speech_speed=speed
+            )
+            original = Segment(0, 0, "", SAMPLE_TEXT)
+        else:
+            part = project.segments[self.selected] if project is not None and self.selected is not None else None
+            if part is None or self.runner.busy:
+                return
+            project = replace(project, voice=voice, tts_provider=key)
+            original = part
+        if self.runner.busy:
+            return
+        part = regenerate_segment(project, original) if regenerate else original
+        audio_preview.stop()
+
+        def task(progress, cancel):
+            project.folder.mkdir(parents=True, exist_ok=True)
+            return preview_voice(project, part, lambda update: progress(replace(update, stage="preview")), cancel)
+
+        def ready(path):
+            if regenerate:
+                original.tts_revisions = part.tts_revisions
+                self.session.save_now()
+            audio_preview.play(path)
+            status = "Đã tạo lại giọng cho đoạn đã chọn" if regenerate else "Đã mở bản nghe thử"
+            self.show_progress(Progress("preview", status), "idle")
+
+        self.run_task(task, ready, "preview", cancellable=True, hint=VOICE_HINT)
+
+    def close_timing_report(self):
+        dialog, self.timing_report = self.timing_report, None
+        if dialog is not None and dialog.isVisible():
+            dialog.close()
+            return True
+        return False
+
+    def check_timing(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        if PROVIDERS[project.provider_key].online and not prompts.ask_ok_cancel(
+            self.window,
+            "Kiểm tra độ dài",
+            "Ứng dụng sẽ dùng Microsoft Edge TTS để tạo âm thanh cho các câu chưa có trong bộ nhớ đệm. "
+            "Bạn có muốn kiểm tra toàn bộ bản dịch?",
+        ):
+            return
+        self.close_timing_report()
+
+        def task(progress, cancel):
+            return check_voice_timing(project, lambda update: progress(replace(update, stage="preview")), cancel)
+
+        def done(results):
+            errors = sum(bool(result.error) for result in results)
+            self.show_progress(
+                Progress("preview", "Đã kiểm tra độ dài", detail=f"{errors}/{len(results)} đoạn cần chỉnh."), "idle"
+            )
+            self.show_timing_report(project, results)
+
+        self.run_task(task, done, "preview", cancellable=True, hint=VOICE_HINT)
+
+    def show_timing_report(self, project, results):
+        dialog = TimingReportDialog(project, results, self.window)
+        dialog.jump_to.connect(self.jump_to_segment)
+        dialog.finished.connect(lambda _result: self.close_timing_report())
+        self.timing_report = dialog
+        dialog.show()
+
+    def jump_to_segment(self, index):
+        if self.session.project is None or self.runner.busy:
+            return
+        self.review.select_row(index)
+        self.show_page(StepId.REVIEW)
+        self.selected = index
+        self.show_part()
+        self.review.editor.setFocus()
+
+    # --- export ------------------------------------------------------------------------------------------
+
+    def export(self):
+        self.store_edit()
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        folder = self.folders.output
+        details = (
+            "Văn bản sẽ được gửi tới dịch vụ giọng đọc Microsoft Edge."
+            if PROVIDERS[project.provider_key].online
+            else "Giọng được tạo trên máy. Lần đầu có thể cần tải mô hình."
+        )
+        if not prompts.ask_ok_cancel(
+            self.window,
+            "Chốt bản dịch",
+            f"Dùng bản tiếng Việt đang hiển thị để tạo MP3 và MP4?\n\n{details} MP4 dùng âm thanh tiếng Việt thay cho "
+            f"âm thanh gốc.\n\nLưu vào\n{folder}",
+        ):
+            return
+
+        def task(progress, cancel):
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                return export_project(project, folder, progress, cancel)
+            except (PermissionError, FileNotFoundError) as error:
+                raise PipelineError(
+                    f"Không ghi được tệp. Hãy kiểm tra thư mục xuất trong Cài đặt.\n{folder}"
+                ) from error
+
+        def done(result):
+            self.export_dir, fast = result
+            self.show_progress(
+                Progress("export", "Đã xuất MP3 và MP4 tiếng Việt", 1, "Hai tệp đã sẵn sàng trong thư mục kết quả."),
+                "done",
+            )
+            self.export_page.show_output(self.export_dir)
+            if fast:
+                times = ", ".join(format_timestamp(value) for value in fast[:8])
+                extra = "…" if len(fast) > 8 else ""
+                prompts.info(
+                    self.window,
+                    f"Có {len(fast)} đoạn được đọc ở tốc độ tối đa để khớp hình. Mốc thời gian: {times}{extra}.",
+                    "Đã xuất",
+                )
+
+        self.run_task(task, done, "voice", cancellable=True, hint=VOICE_HINT)

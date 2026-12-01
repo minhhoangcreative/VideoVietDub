@@ -26,7 +26,7 @@ Nếu muốn chạy bằng lệnh, mở PowerShell trong thư mục đã giải 
 .\Mo-Long-Tieng-Viet.cmd --update-youtube
 ```
 
-Lệnh `--check` cài các phiên bản trong `requirements-win-x64.txt` vào môi trường Python riêng rồi kiểm tra Tk, FFmpeg và các thư viện. Nếu muốn cài lại các thư viện thủ công, dùng đường dẫn **Python riêng** do lệnh `--check` in ra.
+Lệnh `--check` cài các phiên bản trong `requirements-win-x64.txt` vào môi trường Python riêng rồi kiểm tra Qt (PySide6), FFmpeg và các thư viện. Nếu muốn cài lại các thư viện thủ công, dùng đường dẫn **Python riêng** do lệnh `--check` in ra.
 
 ```powershell
 & 'DUONG_DAN_PYTHON_RIENG_DA_IN_RA' -m pip install --only-binary=:all: -r .\requirements-win-x64.txt
@@ -40,21 +40,21 @@ Bấm đúp **Dong-Goi-Zip.cmd**. Lệnh tìm `VideoVietDub-Setup.exe` trên Des
 
 ### Bản cài Setup.exe (VideoVietDub)
 
-**VideoVietDub-Setup.exe** cài ứng dụng và tạo lối tắt từ một tệp. Bộ cài có dung lượng khoảng 200 MB và chứa Python, Node.js cùng thư viện để cài offline.
+**VideoVietDub-Setup.exe** cài ứng dụng và tạo lối tắt từ một tệp. Bộ cài có dung lượng khoảng 280 MB và chứa Python, Node.js cùng thư viện (kể cả PySide6 cho giao diện) để cài offline.
 
 - **Đóng gói:** máy build cần Git và Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`, một lần). Bấm đúp **Xay-Dung-Setup.cmd**; tệp `VideoVietDub-Setup.exe` xuất hiện trên Desktop cùng SHA-256. Script tải đúng hai bản Python và Node đã pin trong `Cai-Dat-Windows.ps1`, lấy wheel theo `requirements-win-x64.txt`, sao chép 8 DLL Visual C++ từ System32 và gói mọi thứ bằng LZMA2.
 - **Cài trên máy mới.** Bấm đúp `VideoVietDub-Setup.exe` rồi làm theo các bước trên màn hình. Bộ cài chưa ký số. Chương trình cài vào `%LOCALAPPDATA%\Programs\VideoVietDub` theo tài khoản Windows hiện tại. Thư mục dữ liệu mặc định là `%LOCALAPPDATA%\LongTiengViet`. Bộ cài dùng lại `%LOCALAPPDATA%\LongTiengViet-Windows\data` nếu đó là thư mục dữ liệu duy nhất của bản ZIP hiện có.
-- **Sau khi cài:** mở qua lối tắt Start menu hoặc Desktop (tuỳ chọn). Lối tắt chạy `pythonw.exe -X utf8 app.py`, không mở cửa sổ lệnh. Lần đầu dùng vẫn tải mô hình và VieNeu như bản ZIP. Để cập nhật yt-dlp khi YouTube đổi cách tải, chạy `Mo-Long-Tieng-Viet.cmd --update-youtube` trong thư mục cài; tệp này đi kèm bản Setup.
+- **Sau khi cài:** mở qua lối tắt Start menu hoặc Desktop (tuỳ chọn). Lối tắt chạy `pythonw.exe -X utf8 -B -m videovietdub`, không mở cửa sổ lệnh. Lần đầu dùng vẫn tải mô hình và VieNeu như bản ZIP. Để cập nhật yt-dlp khi YouTube đổi cách tải, chạy `Mo-Long-Tieng-Viet.cmd --update-youtube` trong thư mục cài; tệp này đi kèm bản Setup.
 - **Gỡ cài.** Mở Settings → Apps hoặc chạy trình gỡ trong thư mục cài. Thư mục dữ liệu, gồm dự án, cài đặt, mô hình và môi trường Python, được giữ lại.
 - Bản Setup hỗ trợ Windows 10 và 11 x64 (Intel/AMD).
 
 ## Xử lý một video
 
-1. Chọn **Cân bằng** để ưu tiên chất lượng, hoặc **Nhanh** để giảm thời gian chép lời và dịch. Chế độ **Nhanh** có thể cần sửa thêm ở những câu khó. Ở **Bộ dịch**, giữ **TranslateGemma 4B** để dịch theo ngữ cảnh trên máy, hoặc chọn **M2M100** để dịch nhanh bằng mô hình nhẹ. Dán link vào ô **Link video YouTube** và chọn **Tải và dịch**. Nút **Chọn video trên máy…** nhận video bạn đã có. Dùng nội dung bạn có quyền tải và lồng tiếng.
-2. Chọn từng hàng trong danh sách để xem lời gốc, nghe đoạn đó và sửa trong ô **Tiếng Việt · sửa trực tiếp**. Bản chỉnh sửa tự lưu. Chọn **Bỏ qua đoạn này** nếu bạn muốn đoạn đó im lặng.
-3. Chọn **Bộ tạo giọng** và **Giọng đọc**. VieNeu cho phép lọc theo giới tính và vùng miền khi có metadata. Bấm **Nghe mẫu** để thử giọng, **Nghe đoạn Việt** để nghe nội dung đang sửa, hoặc **Tạo lại giọng** để tổng hợp lại đoạn đã chọn.
-4. Bấm **Chốt bản dịch và xuất…** rồi xác nhận. Ứng dụng lưu vào thư mục xuất đã đặt trong **Cài đặt**. Khi hoàn tất, bấm **Mở kết quả** để thấy `Tieng Viet.mp3` và `Tieng Viet.mp4`.
-5. Bấm **Mở dự án** để mở lại bản nháp. Nếu quá trình phân tích hoặc dịch bị gián đoạn, mở bản đã lưu rồi chọn **Phân tích / dịch tiếp**. Các đoạn tiếng Việt đã sửa sẽ được giữ lại.
+1. Ở trang **Nguồn video**, chọn **Cân bằng** để ưu tiên chất lượng, hoặc **Nhanh** để giảm thời gian chép lời và dịch. Chế độ **Nhanh** có thể cần sửa thêm ở những câu khó. Ở **Bộ dịch**, giữ **TranslateGemma 4B** để dịch theo ngữ cảnh trên máy, hoặc chọn **M2M100** để dịch nhanh bằng mô hình nhẹ. Dán link vào ô **Link video YouTube** và chọn **Tải và dịch**. Nút **Chọn video trên máy…** nhận video bạn đã có. Dùng nội dung bạn có quyền tải và lồng tiếng. Ứng dụng tự chuyển sang trang **Duyệt bản dịch** khi có bản nháp; các trang **Chép lời** và **Dịch** cho biết kết quả của hai bước tự động.
+2. Chọn từng hàng trong bảng ở trang **Duyệt bản dịch** để xem lời gốc, nghe đoạn đó và sửa trong ô **Tiếng Việt**. Bản chỉnh sửa tự lưu. Chọn **Bỏ qua đoạn** nếu bạn muốn đoạn đó im lặng.
+3. Ở trang **Tạo giọng**, chọn **Bộ tạo giọng** và **Giọng đọc**. VieNeu cho phép lọc theo giới tính và vùng miền khi có metadata. Bấm **Nghe mẫu** để thử giọng, **Nghe đoạn Việt** để nghe nội dung của đoạn đang chọn, hoặc **Tạo lại giọng** để tổng hợp lại đoạn đó.
+4. Ở trang **Xuất tệp**, bấm **Chốt bản dịch và xuất…** rồi xác nhận. Ứng dụng lưu vào thư mục xuất đã đặt trong **Cài đặt**. Khi hoàn tất, bấm **Mở kết quả** để thấy `Tieng Viet.mp3` và `Tieng Viet.mp4`.
+5. Bấm **Mở dự án** để mở lại bản nháp. Nếu quá trình phân tích hoặc dịch bị gián đoạn, mở bản đã lưu rồi chọn **Phân tích / dịch tiếp** ở trang **Chép lời** hoặc **Dịch**. Các đoạn tiếng Việt đã sửa sẽ được giữ lại.
 
 Thanh tiến độ hiển thị bước hiện tại và thời gian đã chạy. Phần trăm tính theo thao tác có tên ngay trên thanh, như tải âm thanh, căn lời hoặc xuất từng tệp. Thanh chuyển động trong lúc kết nối hoặc nạp mô hình, khi ứng dụng chưa có đủ số liệu để tính phần trăm.
 
@@ -81,9 +81,11 @@ Mỗi cửa sổ giữ một dự án. Bấm **Cửa sổ mới** trên thanh ti
 - Với TranslateGemma, mọi cửa sổ dùng chung một máy chủ Ollama và một mô hình đã nạp, nên RAM không tăng theo số cửa sổ. Lần đầu chỉ một cửa sổ cài Ollama và tải mô hình; cửa sổ khác chờ xong rồi dùng lại. Máy chủ chỉ dừng khi cửa sổ cuối cùng đóng.
 - Cài đặt thư mục và giọng đọc được lưu chung cho mọi cửa sổ. Đổi ở cửa sổ nào thì cửa sổ đó áp dụng ngay; cửa sổ khác áp dụng khi bạn mở lại cửa sổ đó. Nhật ký `app.log` dùng chung và ghi kèm số tiến trình để phân biệt cửa sổ.
 
-## Thu nhỏ và phóng to cửa sổ
+## Thanh bên và các trang
 
-Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%. Khi thu nhỏ cửa sổ, các nhóm nút tự xuống hàng và vùng sửa bản dịch chuyển xuống dưới bảng. Dùng thanh cuộn ngoài cùng bên phải để đến nhóm tạo giọng và xuất tệp. Bảng lời thoại có thanh cuộn ngang để đọc các câu dài.
+Thanh bên trái liệt kê sáu bước: **Nguồn video, Chép lời, Dịch, Duyệt bản dịch, Tạo giọng, Xuất tệp**. Mỗi bước là một trang; bấm vào bước để chuyển trang, hoặc dùng nút ◀ và ▶ ở cuối trang để đi lùi và tiến. Dưới mỗi tên bước là trạng thái: *Chưa bắt đầu*, *Đang chạy*, *Chờ bạn*, *Hoàn tất* hoặc *Cần xử lý*. Thanh dưới cùng của cửa sổ hiện công việc đang chạy, thanh tiến độ, thời gian đã chạy và nút **Hủy tác vụ**. Tiêu đề cửa sổ và dòng đầu trang cho biết dự án đang mở.
+
+Trang **Duyệt bản dịch** chia đôi ngang: bảng lời thoại bên trái, trình sửa bên phải. Khi thu hẹp cửa sổ xuống dưới khoảng 640 px, bảng chuyển lên trên và trình sửa xuống dưới; dùng thanh cuộn của trang để đến trình sửa. Bảng lời thoại có thanh cuộn ngang để đọc các câu dài. Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%.
 
 ## Cài đặt thư mục
 
@@ -107,6 +109,8 @@ Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150
 
 ## Thành phần
 
-Ứng dụng dùng Tkinter, yt-dlp để tải, Faster Whisper để chép lời, TranslateGemma qua Ollama hoặc M2M100 để dịch, Edge TTS, Piper hoặc VieNeu để tạo giọng và FFmpeg để xuất tệp. [yt-dlp](https://github.com/yt-dlp/yt-dlp) · [Faster Whisper](https://github.com/SYSTRAN/faster-whisper) · [TranslateGemma](https://ollama.com/library/translategemma) · [Ollama](https://github.com/ollama/ollama) · [M2M100](https://huggingface.co/facebook/m2m100_418M) · [Bản M2M100 INT8](https://huggingface.co/gn64/M2M100_418M_CTranslate2) · [FFmpeg](https://ffmpeg.org/)
+Ứng dụng dùng PySide6 (Qt 6) cho giao diện, yt-dlp để tải, Faster Whisper để chép lời, TranslateGemma qua Ollama hoặc M2M100 để dịch, Edge TTS, Piper hoặc VieNeu để tạo giọng và FFmpeg để xuất tệp. [yt-dlp](https://github.com/yt-dlp/yt-dlp) · [Faster Whisper](https://github.com/SYSTRAN/faster-whisper) · [TranslateGemma](https://ollama.com/library/translategemma) · [Ollama](https://github.com/ollama/ollama) · [M2M100](https://huggingface.co/facebook/m2m100_418M) · [Bản M2M100 INT8](https://huggingface.co/gn64/M2M100_418M_CTranslate2) · [FFmpeg](https://ffmpeg.org/)
+
+Mã nguồn nằm trong gói `videovietdub` dưới `src/`; xem mục **Cấu trúc dự án** và **Phát triển** trong [README](README.md) để chạy test và kiểm tra mã. PySide6 dùng giấy phép LGPL.
 
 Ollama dùng giấy phép MIT. TranslateGemma dùng [Gemma Terms of Use](https://ai.google.dev/gemma/terms). SDK VieNeu, các mô hình Turbo và Nano cùng giọng dựng sẵn, bộ mã hóa MOSS ONNX và SEA-G2P dùng Apache-2.0. ONNX Runtime dùng MIT. Mô hình và thư viện được tải trực tiếp từ nguồn phân phối ở lần sử dụng đầu. [Giấy phép VieNeu](https://github.com/pnnbao97/VieNeu-TTS/blob/main/LICENSE) · [MOSS ONNX](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX) · [SEA-G2P](https://pypi.org/project/sea-g2p/0.11.0/) · [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)

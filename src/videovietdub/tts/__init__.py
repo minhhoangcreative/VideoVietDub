@@ -1,0 +1,15 @@
+"""Speech engines: Microsoft Edge (online), Piper (on-device) and VieNeu-TTS v3 Turbo / Nano (on-device)."""
+
+from videovietdub.tts.base import LOCAL_VOICE, TTSProvider, Voice, cancellable
+from videovietdub.tts.edge import EdgeTTSProvider
+from videovietdub.tts.piper import PiperTTSProvider
+from videovietdub.tts.vieneu import VieNeuTTSProvider
+
+PROVIDERS = {
+    "edge": EdgeTTSProvider(),
+    "piper": PiperTTSProvider(),
+    "v3turbo": VieNeuTTSProvider("v3turbo", "VieNeu-TTS v3 Turbo"),
+    "v3nano": VieNeuTTSProvider("v3nano", "VieNeu-TTS v3 Nano"),
+}
+
+__all__ = ["LOCAL_VOICE", "PROVIDERS", "TTSProvider", "Voice", "cancellable"]

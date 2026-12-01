@@ -1,0 +1,614 @@
+"""The controller with a real (offscreen) window: navigation, editing, voices, tasks, dialogs and close."""
+
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from PySide6.QtWidgets import QLabel
+import pytest
+
+from videovietdub.core import Progress, Project, Segment, VoiceTiming
+from videovietdub.runtime import FileLock, data_dir, format_timestamp
+from videovietdub.settings import save_voice_setting
+from videovietdub.ui import audio_preview, prompts, theme
+from videovietdub.ui import studio as studio_module
+from videovietdub.ui.mainwindow import MainWindow
+from videovietdub.ui.state import StepId, StepState
+from videovietdub.ui.studio import Studio
+
+pytestmark = pytest.mark.gui
+
+
+def settled(qtbot, studio, timeout=5000):
+    """Waits for the background task and for the queued done/failed/cancelled slot to have run."""
+    qtbot.waitUntil(lambda: not studio.runner.busy, timeout=timeout)
+    qtbot.waitUntil(lambda: studio.current_callback is None or studio.operation is None, timeout=timeout)
+    qtbot.wait(30)
+
+
+@pytest.fixture
+def studio(qtbot, monkeypatch):
+    data_dir().mkdir(parents=True, exist_ok=True)
+    save_voice_setting("edge", "Hoài Mỹ")  # avoids loading VieNeu, which would start a real subprocess
+    monkeypatch.setattr(audio_preview, "play", lambda path: played.append(Path(path)))
+    monkeypatch.setattr(audio_preview, "stop", lambda: None)
+    played = []
+    from PySide6.QtWidgets import QApplication
+
+    window = MainWindow(0)
+    theme.apply_theme(QApplication.instance())
+    controller = Studio(window)
+    qtbot.addWidget(window)
+    window.show()
+    controller.played = played
+    yield controller
+    controller.elapsed_timer.stop()
+    controller.session.cleanup()
+    window.close()
+
+
+def project_with(tmp_path, segments, **extra):
+    folder = tmp_path / "proj"
+    folder.mkdir(exist_ok=True)
+    (folder / "source.mp4").write_bytes(b"")
+    return Project(folder, "Video thử", "clip.mp4", duration=3.0, language="en", segments=segments, **extra)
+
+
+@pytest.fixture
+def pending_project(tmp_path):
+    return project_with(
+        tmp_path,
+        [Segment(0, 1, "Hello there."), Segment(1, 2, "How are you?"), Segment(2, 3, "Goodbye.")],
+        tts_provider="edge",
+        voice="Hoài Mỹ",
+    )
+
+
+@pytest.fixture
+def ready_project(tmp_path):
+    return project_with(
+        tmp_path,
+        [
+            Segment(0, 1, "Hello there.", "Xin chào."),
+            Segment(1, 2, "How are you?", "Bạn khỏe không?"),
+            Segment(2, 3, "Goodbye.", "Tạm biệt."),
+        ],
+        tts_provider="edge",
+        voice="Hoài Mỹ",
+    )
+
+
+# --- navigation --------------------------------------------------------------------------------------
+
+
+def test_pages_follow_stage_order_with_prev_next(studio):
+    pages = studio.window.pages
+    assert tuple(pages) == (
+        StepId.SOURCE,
+        StepId.TRANSCRIBE,
+        StepId.TRANSLATE,
+        StepId.REVIEW,
+        StepId.VOICE,
+        StepId.EXPORT,
+    )
+    assert studio.window.current_page().step_id == StepId.SOURCE
+    assert not studio.source.prev_button.isVisible()
+    studio.source.next_button.click()
+    assert studio.window.current_page().step_id == StepId.TRANSCRIBE
+    assert studio.window.sidebar.current == StepId.TRANSCRIBE
+    studio.transcribe.prev_button.click()
+    assert studio.window.current_page().step_id == StepId.SOURCE
+    studio.window.sidebar.items[StepId.VOICE].clicked.emit(StepId.VOICE)
+    assert studio.window.current_page().step_id == StepId.VOICE
+    assert not studio.export_page.next_button.isVisible()
+
+
+def test_sidebar_shows_step_states(studio):
+    studio.show_progress(Progress("translate", "Đang dịch", 0.5), "running")
+    items = studio.window.sidebar.items
+    assert items[StepId.SOURCE].state == StepState.DONE
+    assert items[StepId.TRANSCRIBE].state == StepState.DONE
+    assert items[StepId.TRANSLATE].state == StepState.RUNNING
+    assert items[StepId.REVIEW].state == StepState.IDLE
+    studio.show_progress(Progress("export", "x", 1), "done")
+    assert items[StepId.EXPORT].state == StepState.DONE
+    studio.show_progress(Progress("voice", "x"), "error")
+    assert items[StepId.VOICE].state == StepState.ERROR
+    assert studio.window.activity.status_label.text() == "x"
+
+
+def test_preview_updates_do_not_touch_the_sidebar(studio):
+    before = {key: item.state for key, item in studio.window.sidebar.items.items()}
+    studio.show_progress(Progress("preview", "Đã mở bản nghe thử"), "idle")
+    assert {key: item.state for key, item in studio.window.sidebar.items.items()} == before
+    assert studio.window.activity.status_label.text() == "Đã mở bản nghe thử"
+
+
+def test_analyzed_navigates_to_review_when_complete(studio, ready_project, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(prompts, "warning", lambda *args: warnings.append(args))
+    studio.analyzed((ready_project, "", []))
+    assert studio.window.current_page().step_id == StepId.REVIEW
+    assert studio.selected == 0 and studio.review.model.rowCount() == 3
+    assert studio.review.editor_text() == "Xin chào."
+    assert studio.review.original.toPlainText() == "Hello there."
+    assert studio.review.part_label.text() == "00:00.0 → 00:01.0"
+    assert studio.review.pause_label.text() == "Khoảng lặng sau: 00:00.0"
+    assert studio.export_page.export_button.isEnabled() and not studio.translate.retry_button.isEnabled()
+    assert studio.window.windowTitle().startswith("Video thử · ")
+    assert "English (en, 0%)" in studio.window.metadata_label.text() or "en" in studio.window.metadata_label.text()
+    assert warnings == []
+
+
+def test_analyzed_navigates_to_translate_when_pending(studio, pending_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((pending_project, "", []))
+    assert studio.window.current_page().step_id == StepId.TRANSLATE
+    assert studio.translate.retry_button.isEnabled()
+    assert not studio.export_page.export_button.isEnabled()
+    assert "0/3" in studio.translate.fact_labels[0].text()
+
+
+def test_analyzed_navigates_to_transcribe_without_segments(studio, tmp_path, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    project = project_with(tmp_path, [])
+    studio.analyzed((project, "", []))
+    assert studio.window.current_page().step_id == StepId.TRANSCRIBE
+    assert studio.transcribe.empty_label.isHidden() and studio.transcribe.retry_button.isEnabled()
+    assert studio.review.editor.isReadOnly() and studio.review.part_label.text() == "Chưa chọn đoạn"
+
+
+def test_analyzed_with_error_warns_and_keeps_the_project(studio, pending_project, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(prompts, "warning", lambda parent, text, *a: warnings.append(text))
+    studio.show_progress(Progress("source", "Đang bắt đầu"))
+    studio.analyzed((pending_project, "Không tải được video", ["ghi chú"]))
+    assert warnings == ["Không tải được video\n\nghi chú"]
+    assert studio.window.current_page().step_id == StepId.REVIEW
+    assert studio.window.sidebar.items[StepId.SOURCE].state == StepState.ERROR
+    assert studio.session.project is pending_project
+
+
+def test_notes_are_listed_on_the_translate_page(studio, ready_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", ["TranslateGemma không sẵn sàng"]))
+    assert studio.translate.note_label.text() == "TranslateGemma không sẵn sàng"
+    assert studio.translate.note_label.isVisibleTo(studio.translate)
+
+
+# --- editing -----------------------------------------------------------------------------------------
+
+
+def test_selecting_a_row_shows_the_segment(studio, ready_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    studio.review.table.selectRow(2)
+    qtbot_wait = studio.review
+    assert qtbot_wait.editor_text() == "Tạm biệt."
+    assert studio.review.pause_label.text() == "Khoảng lặng sau: 00:00.0"
+    assert studio.voice_page.selected_label.text().startswith("Đoạn 00:02.0 → 00:03.0  ·  Tạm biệt.")
+
+
+def test_typing_updates_the_model_and_autosaves(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    studio.review.editor.setPlainText("  Xin   chào\nbạn  ")
+    assert studio.review.model.data(studio.review.model.index(0, 1)) == "Xin chào bạn"
+    assert ready_project.segments[0].vietnamese == "  Xin   chào\nbạn  "
+    assert studio.review.save_label.text() == "Đang lưu…"
+    qtbot.waitUntil(lambda: studio.review.save_label.text() == "Đã lưu trên máy", timeout=2000)
+    saved = json.loads((ready_project.folder / "project.json").read_text(encoding="utf-8"))
+    assert saved["segments"][0]["vietnamese"] == "  Xin   chào\nbạn  "
+
+
+def test_skip_marks_the_row_and_clears_the_editor(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    studio.review.skip_button.click()
+    assert ready_project.segments[0].vietnamese == ""
+    assert studio.review.model.data(studio.review.model.index(0, 1)) == "Đã bỏ qua"
+    assert studio.review.editor_text() == ""
+    assert studio.review.part_speed_box.currentText() == "Theo dự án"
+
+
+def test_speed_changes_persist(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    studio.review.part_speed_box.setCurrentText("1,5×")
+    assert ready_project.segments[0].speech_speed == 1.5
+    studio.review.table.selectRow(1)
+    assert studio.review.part_speed_box.currentText() == "Theo dự án"
+    studio.review.table.selectRow(0)
+    assert studio.review.part_speed_box.currentText() == "1,5×"
+    studio.review.part_speed_box.setCurrentText("Theo dự án")
+    assert ready_project.segments[0].speech_speed is None
+    studio.review.project_speed_box.setCurrentText("1,25×")
+    assert ready_project.speech_speed == 1.25
+    qtbot.waitUntil(lambda: studio.review.save_label.text() == "Đã lưu trên máy", timeout=2000)
+    saved = json.loads((ready_project.folder / "project.json").read_text(encoding="utf-8"))
+    assert saved["speech_speed"] == 1.25 and saved["segments"][0]["speech_speed"] is None
+
+
+def test_edit_on_untranslated_line_shows_review_once_complete(studio, pending_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((pending_project, "", []))
+    assert studio.stage == "translate" and studio.stage_state == "waiting"
+    for index in range(3):
+        studio.review.table.selectRow(index)
+        studio.review.editor.setPlainText(f"Dòng {index}")
+    assert studio.stage == "review" and studio.stage_state == "waiting"
+    assert studio.export_page.export_button.isEnabled()
+
+
+# --- voices ------------------------------------------------------------------------------------------
+
+
+def test_voice_catalog_and_filters(studio):
+    assert studio.provider_key == "edge" and studio.voice == "Hoài Mỹ"
+    assert [studio.voice_page.voice_box.itemText(i) for i in range(studio.voice_page.voice_box.count())] == [
+        "Hoài Mỹ",
+        "Nam Minh",
+    ]
+    assert studio.voice_page.gender_box.currentText() == "Tất cả"
+    studio.voice_page.gender_box.setCurrentText("Nữ")
+    assert studio.voice == "Hoài Mỹ"
+    studio.voice_page.gender_box.setCurrentText("Nam")
+    assert studio.voice == "Nam Minh"
+    studio.voice_page.provider_box.setCurrentText("Piper TTS")
+    assert studio.provider_key == "piper" and studio.voice == "Piper (trên máy)"
+    assert studio.voice_page.gender_box.count() == 0 and not studio.voice_page.gender_box.isEnabled()
+
+
+def test_change_voice_saves_preference_and_project(studio, ready_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    studio.voice_page.voice_box.setCurrentText("Nam Minh")
+    assert ready_project.voice == "Nam Minh" and ready_project.tts_provider == "edge"
+    assert json.loads((data_dir() / "voice-settings.json").read_text(encoding="utf-8")) == {
+        "provider": "edge",
+        "voice": "Nam Minh",
+    }
+
+
+def test_load_provider_voices_registers_the_catalog(studio, monkeypatch, qtbot):
+    from videovietdub.tts import PROVIDERS
+    from videovietdub.tts.base import Voice
+
+    monkeypatch.setitem(
+        PROVIDERS,
+        "fake2",
+        SimpleNamespace(
+            label="Fake Two",
+            voices=lambda report, cancel: [Voice("F", "F", "male", default=True)],
+            online=False,
+            suffix=".wav",
+        ),
+    )
+    studio.voice_catalog.pop("fake2", None)
+    studio.select_provider("fake2", "")
+    studio.load_provider_voices(save_preference=False)
+    settled(qtbot, studio)
+    assert studio.voice_catalog["fake2"][0].id == "F"
+    assert studio.voice == "F"
+
+
+def test_sample_and_part_previews_play_audio(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    calls = []
+
+    def preview_voice(project, part, progress, cancel):
+        calls.append(part.vietnamese)
+        output = project.folder / "preview-vi.wav"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"RIFF")
+        return output
+
+    import videovietdub.core as core
+
+    monkeypatch.setattr(core, "preview_voice", preview_voice)
+    studio.analyzed((ready_project, "", []))
+    studio.voice_page.sample_button.click()
+    settled(qtbot, studio)
+    assert calls == ["Xin chào, đây là bản nghe thử giọng lồng tiếng Việt."]
+    assert studio.played[-1].name == "preview-vi.wav"
+    studio.voice_page.part_voice_button.click()
+    settled(qtbot, studio)
+    assert calls[-1] == "Xin chào."
+    studio.voice_page.regenerate_button.click()
+    settled(qtbot, studio)
+    assert len(calls) == 3 and ready_project.segments[0].tts_revisions
+    assert studio.window.activity.status_label.text() == "Đã tạo lại giọng cho đoạn đã chọn"
+
+
+def test_play_source_uses_audio_preview(studio, ready_project, monkeypatch, qtbot):
+    import videovietdub.core as core
+
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    seen = []
+
+    def preview_source(project, part, output):
+        seen.append((part.start, part.end))
+        Path(output).write_bytes(b"RIFF")
+
+    monkeypatch.setattr(core, "preview_source", preview_source)
+    studio.analyzed((ready_project, "", []))
+    studio.review.play_button.click()
+    settled(qtbot, studio)
+    assert seen == [(0, 1)] and studio.played[-1].name == "preview.wav"
+    assert studio.window.activity.status_label.text() == "Đã mở đoạn gốc từ 00:00.0"
+
+
+# --- processing options and prompts ---------------------------------------------------------------------
+
+
+def test_mode_and_translator_are_shared_and_saved(studio):
+    studio.source.mode_box.setCurrentText("Nhanh")
+    assert studio.mode == "Nhanh" and "Chép lời nhanh hơn" in studio.source.hint_label.text()
+    studio.source.translator_box.setCurrentText("M2M100")
+    assert studio.translator == "m2m100"
+    assert studio.translate.translator_box.currentText() == "M2M100"
+    assert json.loads((data_dir() / "translator-settings.json").read_text(encoding="utf-8")) == {"translator": "m2m100"}
+    studio.translate.translator_box.setCurrentText("TranslateGemma 4B")
+    assert studio.source.translator_box.currentText() == "TranslateGemma 4B"
+    assert studio.translator == "gemma"
+
+
+def test_confirm_downloads_answers(studio, monkeypatch):
+    import videovietdub.core.translation as translation
+
+    monkeypatch.setattr(translation, "pending_downloads", lambda: ["Ollama (~1.7 GB)", "mô hình (~3.3 GB)"])
+    asked = []
+    monkeypatch.setattr(prompts, "ask_yes_no_cancel", lambda parent, title, text: asked.append(text) or None)
+    assert studio.confirm_downloads("gemma") is False
+    assert asked and "TranslateGemma 4B" in asked[0]
+    monkeypatch.setattr(prompts, "ask_yes_no_cancel", lambda parent, title, text: False)
+    assert studio.confirm_downloads("gemma") is True and studio.translator == "m2m100"
+    monkeypatch.setattr(prompts, "ask_yes_no_cancel", lambda parent, title, text: True)
+    assert studio.confirm_downloads("gemma") is True
+    monkeypatch.setattr(prompts, "ask_yes_no_cancel", lambda *a: pytest.fail("must not ask for M2M100"))
+    assert studio.confirm_downloads("m2m100") is True
+    monkeypatch.setattr(translation, "pending_downloads", lambda: [])
+    monkeypatch.setattr(prompts, "ask_yes_no_cancel", lambda *a: pytest.fail("must not ask when ready"))
+    assert studio.confirm_downloads("gemma") is True
+
+
+def test_start_youtube_validates_the_link(studio, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(prompts, "warning", lambda parent, text, *a: warnings.append(text))
+    studio.start_youtube("not a link")
+    assert warnings == ["Hãy nhập link YouTube của một video, Shorts hoặc bản phát lại."]
+    started = []
+    monkeypatch.setattr(studio, "start_project", lambda origin, is_local: started.append(origin))
+    studio.start_youtube("https://youtu.be/dQw4w9WgXcQ")
+    assert started == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+
+
+def test_start_project_runs_the_pipeline(studio, pending_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
+
+    def create_project(origin, is_local, progress, *, workspace):
+        pending_project.folder.mkdir(parents=True, exist_ok=True)
+        (pending_project.folder / "source.mp4").write_bytes(b"")
+        progress(Progress("source", "Đang tải", 0.5))
+        return pending_project
+
+    def analyze(project, progress, *, rapid, translator, cancel):
+        progress(Progress("translate", "Đang dịch", 1))
+        for part in project.segments:
+            part.vietnamese = "Dịch " + part.original
+        return project, "", ["xong"]
+
+    monkeypatch.setattr(studio_module, "create_project", create_project)
+    monkeypatch.setattr(studio_module, "analyze", analyze)
+    studio.start_project("https://x", False)
+    assert studio.runner.busy and not studio.window.new_window_button.isEnabled()
+    assert not studio.window.sidebar.items[StepId.SOURCE].isEnabled()
+    settled(qtbot, studio)
+    assert studio.window.current_page().step_id == StepId.REVIEW
+    assert pending_project.tts_provider == "edge" and pending_project.voice == "Hoài Mỹ"
+    assert studio.window.new_window_button.isEnabled()
+    assert studio.window.activity.status_label.text() == "Bản nháp sẵn sàng để duyệt"
+
+
+def test_retry_uses_the_translator_and_mode(studio, pending_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
+    studio.analyzed((pending_project, "", []))
+    seen = []
+
+    def analyze(project, progress, *, rapid, translator, cancel):
+        seen.append((rapid, translator))
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(studio_module, "analyze", analyze)
+    errors = []
+    monkeypatch.setattr(prompts, "error", lambda parent, text, *a: errors.append(text))
+    studio.mode = "Nhanh"
+    studio.set_translator("m2m100")
+    studio.translate.retry_button.click()
+    settled(qtbot, studio)
+    assert seen == [(True, "m2m100")]
+    assert errors and "Xử lý thất bại" in errors[0]
+    assert studio.window.activity.status_label.text() == "Thao tác bị gián đoạn"
+
+
+def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
+    from videovietdub.runtime import check_cancel
+
+    def create_project(origin, is_local, progress, *, workspace):
+        pending_project.folder.mkdir(parents=True, exist_ok=True)
+        (pending_project.folder / "source.mp4").write_bytes(b"")
+        return pending_project
+
+    def analyze(project, progress, *, rapid, translator, cancel):
+        check_cancel(cancel)
+        raise AssertionError("must be cancelled before analysing")
+
+    monkeypatch.setattr(studio_module, "create_project", create_project)
+    monkeypatch.setattr(studio_module, "analyze", analyze)
+    studio.start_project("https://x", False)
+    qtbot.waitUntil(lambda: studio.runner.can_cancel, timeout=2000)
+    studio.window.activity.cancel_button.click()
+    settled(qtbot, studio)
+    assert studio.session.project is pending_project
+    assert studio.window.activity.status_label.text() == "Đã hủy tác vụ"
+    assert not studio.window.activity.cancel_button.isEnabled()
+
+
+# --- dialogs, windows, export --------------------------------------------------------------------------
+
+
+def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: True)
+    monkeypatch.setattr(
+        studio_module,
+        "check_voice_timing",
+        lambda project, progress, cancel: [
+            VoiceTiming(0, 0.5, 1.0, 1.0),
+            VoiceTiming(1, 2.5, 1.0, 2.0, error="quá dài", too_long=True),
+        ],
+    )
+    studio.analyzed((ready_project, "", []))
+    studio.check_timing()
+    settled(qtbot, studio)
+    dialog = studio.timing_report
+    assert dialog is not None and dialog.isVisible()
+    assert dialog.findChildren(QLabel)[0].text() == "1 đoạn cần chỉnh · 1 đoạn khớp"
+    assert dialog.model.segment_index(0) == 1 and dialog.model.detail(0) == "quá dài"
+    dialog.jump()
+    assert studio.window.current_page().step_id == StepId.REVIEW
+    assert studio.selected == 1 and studio.review.editor_text() == "Bạn khỏe không?"
+    assert studio.review.part_speed_box.currentText() == "Theo dự án"  # the report's 2× is a projection, not a setting
+    assert studio.close_timing_report() and studio.timing_report is None
+    assert not dialog.isVisible()
+    assert not studio.close_timing_report()
+
+
+def test_check_timing_asks_before_using_edge(studio, ready_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *a: False)
+    studio.analyzed((ready_project, "", []))
+    monkeypatch.setattr(studio_module, "check_voice_timing", lambda *a: pytest.fail("must not run"))
+    studio.check_timing()
+    assert not studio.runner.busy
+
+
+def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeypatch, qtbot):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    asked = []
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda parent, title, text: asked.append(text) or True)
+    studio.analyzed((ready_project, "", []))
+    target = tmp_path / "out" / "Video - Tieng Viet - abc123"
+    monkeypatch.setattr(studio_module, "export_project", lambda project, folder, progress, cancel: (target, []))
+    studio.export_page.export_button.click()
+    assert asked and "Microsoft Edge" in asked[0]
+    settled(qtbot, studio)
+    assert studio.export_dir == target and studio.export_page.output_label.isVisibleTo(studio.export_page)
+    assert studio.window.sidebar.items[StepId.EXPORT].state == StepState.DONE
+    assert studio.window.activity.status_label.text() == "Đã xuất MP3 và MP4 tiếng Việt"
+    # Editing after export returns the step rail to the review state.
+    studio.review.editor.setPlainText("Sửa sau xuất")
+    assert studio.stage == "review"
+
+
+def test_open_recent_refuses_a_locked_project(studio, ready_project, monkeypatch):
+    monkeypatch.setattr(
+        studio, "folders", SimpleNamespace(recent_projects=lambda: [ready_project.folder / "project.json"])
+    )
+    ready_project.save()
+    holder = FileLock(ready_project.folder / ".open.lock")
+    assert holder.acquire(blocking=False)
+    infos = []
+    monkeypatch.setattr(prompts, "info", lambda parent, text, *a: infos.append(text))
+    monkeypatch.setattr(
+        studio_module,
+        "OpenProjectDialog",
+        lambda projects, parent: SimpleNamespace(exec=lambda: 1, selected_project=lambda: ready_project),
+    )
+    studio.open_recent()
+    assert infos == ["Dự án này đang mở ở cửa sổ khác. Hãy dùng cửa sổ đó."]
+    holder.release()
+    monkeypatch.setattr(prompts, "info", lambda *a: pytest.fail("should open"))
+    studio.open_recent()
+    assert studio.session.project is ready_project and studio.window.current_page().step_id == StepId.REVIEW
+
+
+def test_open_recent_without_projects(studio, monkeypatch):
+    monkeypatch.setattr(studio, "folders", SimpleNamespace(recent_projects=lambda: []))
+    infos = []
+    monkeypatch.setattr(prompts, "info", lambda parent, text, *a: infos.append(text))
+    studio.open_recent()
+    assert infos == ["Chưa có dự án đã lưu."]
+
+
+def test_open_settings_applies_folders(studio, tmp_path, monkeypatch):
+    workspace, output = tmp_path / "ws", tmp_path / "out"
+    chosen = studio.folders.change(workspace, output)
+    monkeypatch.setattr(
+        studio_module,
+        "SettingsDialog",
+        lambda folders, parent: SimpleNamespace(exec=lambda: 1, result_settings=lambda: chosen),
+    )
+    studio.open_settings()
+    assert studio.folders == chosen
+    assert workspace.is_dir() and output.is_dir()
+    assert json.loads((data_dir() / "folders.json").read_text(encoding="utf-8"))["output"] == str(output)
+
+
+def test_open_new_window_spawns_the_module(studio, monkeypatch):
+    calls = []
+    monkeypatch.setattr(studio_module.subprocess, "Popen", lambda args, **kwargs: calls.append((args, kwargs)))
+    monkeypatch.setattr(studio_module.sys, "executable", sys.executable)
+    studio.open_new_window()
+    args, kwargs = calls[0]
+    assert args[args.index("-m") + 1] == "videovietdub" and args[-1] == "1" and "-B" in args
+    assert kwargs["cwd"] == str(studio_module.APP_ROOT)
+
+
+def test_close_refuses_while_busy_then_saves(studio, ready_project, monkeypatch, qtbot):
+    import time
+
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    studio.analyzed((ready_project, "", []))
+    infos = []
+    monkeypatch.setattr(prompts, "info", lambda parent, text, *a: infos.append(text))
+    studio.run_task(lambda progress: time.sleep(0.3), lambda result: None, "preview")
+    assert not studio.close() and infos == ["Hãy đợi thao tác hiện tại hoàn tất trước khi đóng."]
+    settled(qtbot, studio)
+    studio.review.editor.setPlainText("Trước khi đóng")
+    assert studio.close()
+    assert (
+        json.loads((ready_project.folder / "project.json").read_text(encoding="utf-8"))["segments"][0]["vietnamese"]
+        == "Trước khi đóng"
+    )
+    assert studio.session.lock is None
+    assert FileLock(ready_project.folder / ".open.lock").acquire(blocking=False)
+
+
+def test_window_title_and_metadata(studio, ready_project, monkeypatch):
+    monkeypatch.setattr(prompts, "warning", lambda *args: None)
+    ready_project.title = "X" * 80
+    studio.analyzed((ready_project, "", []))
+    assert studio.window.windowTitle().startswith("X" * 59 + "… · ")
+    assert studio.window.title_label.text() == "X" * 80
+    assert "3 đoạn" in studio.window.metadata_label.text() and "00:03.0" in studio.window.metadata_label.text()
+    ready_project.segments[2].vietnamese = None
+    studio.update_metadata()
+    assert "1 đoạn chưa có bản dịch" in studio.window.metadata_label.text()
+
+
+def test_elapsed_label_follows_the_runner(studio, monkeypatch, qtbot):
+    import time
+
+    studio.run_task(lambda progress: time.sleep(0.3), lambda result: None, "preview")
+    studio.update_elapsed()
+    assert studio.window.activity.elapsed_label.text() == "Đã chạy 00:00"
+    settled(qtbot, studio)
+    studio.update_elapsed()
+    assert studio.window.activity.elapsed_label.text() == ""
+    assert format_timestamp(1.5) == "00:01.5"

@@ -10,11 +10,11 @@ $ProgressPreference = 'SilentlyContinue'
 
 $keep = @(
     'Mo-Long-Tieng-Viet.cmd', 'Cai-Dat-Windows.ps1', 'requirements-win-x64.txt', 'HUONG-DAN.md',
-    'app.py', 'pipeline.py', 'runtime.py', 'tts_providers.py', 'vieneu_worker.py', 'folder_settings.py', 'ui_layout.py'
+    'src/videovietdub/__main__.py', 'src/videovietdub/app.py', 'src/videovietdub/runtime/paths.py',
+    'src/videovietdub/tts/vieneu_worker.py'
 )
-$skip = @('.gitattributes', '.gitignore', 'requirements.txt', 'Dong-Goi-Zip.ps1', 'Dong-Goi-Zip.cmd',
-          'LongTiengViet.iss', 'Xay-Dung-Setup.ps1', 'Xay-Dung-Setup.cmd', 'setup_offline.py',
-          'assets/VideoVietDub.ico', 'assets/make_icon.py')
+# Development-only files stay out of the ZIP; everything else git tracks is shipped.
+$skip = '^(tests/|\.github/|installer/)|^(\.gitattributes|\.gitignore|pyproject\.toml|Dong-Goi-Zip\.(ps1|cmd)|Xay-Dung-Setup\.(ps1|cmd)|assets/)'
 $runtimeDlls = @(
     'concrt140.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
     'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
@@ -123,7 +123,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not $tracked) {
         throw 'Could not list the project files with git.'
     }
-    $files = @($tracked | Where-Object { $skip -notcontains $_ })
+    $files = @($tracked | Where-Object { $_ -notmatch $skip })
     $missing = @($keep | Where-Object { $files -notcontains $_ })
     if ($missing) { throw ('Missing files: ' + ($missing -join ', ')) }
     $extra = @($files | Where-Object { $keep -notcontains $_ })

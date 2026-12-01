@@ -7,9 +7,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$skip = @('.gitattributes', '.gitignore', 'requirements.txt', 'Dong-Goi-Zip.ps1', 'Dong-Goi-Zip.cmd',
-          'Xay-Dung-Setup.ps1', 'Xay-Dung-Setup.cmd', 'LongTiengViet.iss', 'setup_offline.py',
-          'assets/make_icon.py', 'assets/VideoVietDub.ico')
+# Everything git tracks ships except development-only files; the icon and setup_offline.py are copied explicitly below.
+$exclude = '^(tests/|\.github/|installer/)|^(\.gitattributes|\.gitignore|pyproject\.toml|Dong-Goi-Zip\.(ps1|cmd)|Xay-Dung-Setup\.(ps1|cmd)|assets/)'
 $runtimeDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll',
                  'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll', 'concrt140.dll')
 
@@ -162,7 +161,7 @@ try {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git is needed to list the application files.' }
     $tracked = @(& git -C $source ls-files)
     if ($LASTEXITCODE -ne 0 -or -not $tracked) { throw 'Could not list the project files with git.' }
-    $files = @($tracked | Where-Object { $skip -notcontains $_ })
+    $files = @($tracked | Where-Object { $_ -notmatch $exclude })
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     foreach ($file in $files) {
         $target = Join-Path $app $file
@@ -176,7 +175,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $source $file) -Destination $target
         }
     }
-    Copy-Item -LiteralPath (Join-Path $source 'setup_offline.py') -Destination $app
+    Copy-Item -LiteralPath (Join-Path $source 'installer\setup_offline.py') -Destination $app
     Copy-Item -LiteralPath (Join-Path $source 'assets\VideoVietDub.ico') -Destination $app
     $vc = Join-Path $app 'vc-runtime'
     New-Item -ItemType Directory -Path $vc -Force | Out-Null
@@ -193,7 +192,7 @@ try {
 
     $version = (& git -C $source log -1 --format=%cd --date=format:%Y.%m.%d).Trim()
     $iss = Join-Path $build 'VideoVietDub.iss'
-    [IO.File]::WriteAllText($iss, [IO.File]::ReadAllText((Join-Path $source 'LongTiengViet.iss')), (New-Object System.Text.UTF8Encoding($true)))
+    [IO.File]::WriteAllText($iss, [IO.File]::ReadAllText((Join-Path $source 'installer\LongTiengViet.iss')), (New-Object System.Text.UTF8Encoding($true)))
     Write-Host "Compiling VideoVietDub-Setup.exe $version (solid LZMA2, several minutes)..."
     & $iscc /Qp "/DAppVersion=$version" "/DAppVersionNumeric=$version.0" "/DBuildRoot=$build" "/DOutputDir=$output" $iss
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed (code $LASTEXITCODE)." }

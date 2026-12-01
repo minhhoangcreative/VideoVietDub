@@ -6,7 +6,7 @@
 
 Cần **Windows 10 hoặc 11 x64 (Intel/AMD)**. Khuyến nghị **8 GB RAM** và kết nối Internet để tải video YouTube, thư viện và mô hình khi dùng lần đầu.
 
-**Chạy từ mã nguồn.** Tải mã nguồn qua **Code → Download ZIP** trên GitHub rồi giải nén, hoặc clone repo bằng Git. Trong thư mục dự án, bấm đúp `Mo-Long-Tieng-Viet.cmd`. Lần đầu, script chuẩn bị Python, Node.js, FFmpeg và các thư viện ứng dụng.
+**Chạy từ mã nguồn.** Tải mã nguồn qua **Code → Download ZIP** trên GitHub rồi giải nén, hoặc clone repo bằng Git. Trong thư mục dự án, bấm đúp `Mo-Long-Tieng-Viet.cmd`. Lần đầu, script chuẩn bị Python, Node.js, FFmpeg và các thư viện ứng dụng (kể cả PySide6 cho giao diện).
 
 ```powershell
 git clone https://github.com/minhhoangcreative/VideoVietDub.git
@@ -32,6 +32,7 @@ cd VideoVietDub
 | Nhận diện ngôn ngữ và chép lời | Faster Whisper |
 | Dịch sang tiếng Việt | TranslateGemma 4B qua Ollama hoặc M2M100 |
 | Tạo giọng | VieNeu-TTS v3 Turbo, VieNeu-TTS v3 Nano, Piper hoặc Microsoft Edge TTS |
+| Giao diện | PySide6 (Qt 6), thanh bên điều hướng theo 6 bước |
 | Xuất tệp | FFmpeg |
 
 Chọn **M2M100** nếu cần bộ dịch nhẹ hơn. VieNeu và Piper tạo giọng trên máy sau khi tải mô hình. Microsoft Edge TTS cần Internet và gửi văn bản cần đọc đến dịch vụ Microsoft.
@@ -48,5 +49,45 @@ Máy build cần **Git** và **Inno Setup 6**. Chạy các lệnh dưới đây 
 Lệnh đầu tạo `VideoVietDub-Setup.exe` trên Desktop. Lệnh thứ hai tạo ZIP chứa bộ cài và xác minh SHA-256 của tệp bên trong. Nếu bộ cài nằm ở thư mục khác, chọn tệp trong hộp thoại hoặc kéo tệp `.exe` thả lên `Dong-Goi-Zip.cmd`.
 
 Để cập nhật ứng dụng, đóng VideoVietDub rồi cài đè bằng bộ cài mới vào cùng thư mục. Dự án, cài đặt và mô hình được lưu riêng trong thư mục dữ liệu.
+
+## Cấu trúc dự án
+
+Repo theo [src layout](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/); mọi mã nguồn nằm trong gói `videovietdub`.
+
+```
+VideoVietDub/
+├── pyproject.toml              gói Python, ruff, pytest
+├── requirements-win-x64.txt    phiên bản khoá cho Windows x64 (bộ cài dùng đúng danh sách này)
+├── Mo-Long-Tieng-Viet.cmd      trình khởi chạy: cài môi trường rồi mở ứng dụng
+├── Cai-Dat-Windows.ps1         phần cài đặt phía sau trình khởi chạy
+├── Xay-Dung-Setup.*            dựng VideoVietDub-Setup.exe (Inno Setup)
+├── Dong-Goi-Zip.*              đóng gói ZIP gửi máy khác
+├── installer/                  LongTiengViet.iss và setup_offline.py chạy trên máy đích
+├── src/videovietdub/
+│   ├── app.py                  điểm vào: python -m videovietdub
+│   ├── runtime/                thư mục dữ liệu, lỗi, khoá tệp, VC++ runtime, nhật ký
+│   ├── core/                   pipeline không có giao diện: tải, chép lời, dịch, căn giọng, xuất
+│   │   └── translation/        TranslateGemma (Ollama) và M2M100
+│   ├── tts/                    Edge TTS, Piper, VieNeu (tiến trình con)
+│   ├── settings/               thư mục làm việc / xuất, giọng và bộ dịch đã chọn
+│   └── ui/                     PySide6: thanh bên 6 bước, từng trang, hộp thoại, bộ điều khiển
+└── tests/                      unit (logic), integration (FFmpeg thật, mô hình giả), ui (Qt offscreen)
+```
+
+`core/` không import `ui/`; `ui/` là lớp duy nhất chạm vào widget. Các tác vụ nền chạy qua `ui/tasks.py` và báo lại bằng signal Qt.
+
+## Phát triển
+
+Cần **Python 3.12** trên Windows. Từ thư mục dự án:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements-win-x64.txt -e ".[dev]"
+.venv\Scripts\python -m videovietdub       # mở ứng dụng
+.venv\Scripts\pytest                        # toàn bộ test, không cần mạng
+.venv\Scripts\ruff check . ; .venv\Scripts\ruff format .
+```
+
+GitHub Actions chạy `ruff` trên Ubuntu và `pytest` trên Windows mỗi khi đẩy lên `main` hoặc mở pull request.
 
 Xem thêm [hướng dẫn chi tiết](HUONG-DAN.md).

@@ -1,0 +1,222 @@
+"""The whole pipeline with the real FFmpeg and fake Whisper / M2M100 / TTS engines."""
+
+import json
+from threading import Event
+
+import pytest
+
+from helpers import FakeEngine, FakePart, FakeTokenizer, FakeWhisper
+from videovietdub.core import (
+    Project,
+    VoiceTiming,
+    check_voice_timing,
+    export_project,
+    prepare_source,
+    preview_voice,
+    transcribe,
+    transcription,
+    translate,
+    validate_voice_project,
+)
+from videovietdub.core import translation as translation_package
+from videovietdub.core.translation import m2m100
+from videovietdub.core.translation.ollama import TranslatorUnavailable
+from videovietdub.runtime import PipelineError, TaskCancelled
+
+pytestmark = pytest.mark.integration
+
+
+def collect(updates):
+    updates.append(updates)
+
+
+@pytest.fixture
+def video_project(make_video, tmp_path):
+    """A project whose source.mp4 is a real 3-second clip, ready for transcription."""
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    project = Project(folder, "Video thử", "clip.mp4")
+    prepare_source(project, make_video(3, name="input.mp4"), None)
+    project.save()
+    return project
+
+
+@pytest.fixture
+def fake_whisper(monkeypatch):
+    whisper = FakeWhisper([FakePart(0.2, 1.1, " Hello there. "), FakePart(1.4, 2.6, "How are you?")])
+    monkeypatch.setattr(transcription, "whisper_model", lambda spec: whisper)
+    return whisper
+
+
+@pytest.fixture
+def fake_m2m100(monkeypatch):
+    engine = FakeEngine()
+    monkeypatch.setattr(m2m100, "translation_model", lambda: (FakeTokenizer(), engine, {"__en__", "__vi__", "__de__"}))
+    return engine
+
+
+def test_transcribe_fills_segments_and_language(video_project, fake_whisper):
+    updates = []
+    transcribe(video_project, lambda update: updates.append(update))
+    assert [(part.start, part.end, part.original) for part in video_project.segments] == [
+        (0.2, 1.1, "Hello there."),
+        (1.4, 2.6, "How are you?"),
+    ]
+    assert video_project.language == "en" and video_project.confidence == 0.95
+    assert updates[-1].ratio == 1 and updates[-1].detail == "2 đoạn"
+    assert json.loads((video_project.folder / "project.json").read_text(encoding="utf-8"))["language"] == "en"
+    assert abs(video_project.duration - 3.0) < 0.1
+
+
+def test_transcribe_merges_segments_closer_than_150ms(video_project, monkeypatch):
+    monkeypatch.setattr(
+        transcription,
+        "whisper_model",
+        lambda spec: FakeWhisper([FakePart(0.2, 0.6, "A"), FakePart(0.3, 1.0, "B"), FakePart(2.0, 2.5, "C")]),
+    )
+    transcribe(video_project, lambda update: None)
+    assert [(part.start, part.end, part.original) for part in video_project.segments] == [
+        (0.2, 1.0, "A B"),
+        (2.0, 2.5, "C"),
+    ]
+
+
+def test_transcribe_without_speech_is_an_error(video_project, monkeypatch):
+    monkeypatch.setattr(transcription, "whisper_model", lambda spec: FakeWhisper([]))
+    with pytest.raises(PipelineError, match="Không tìm thấy lời nói"):
+        transcribe(video_project, lambda update: None)
+
+
+def test_translate_with_m2m100_fills_every_segment(video_project, fake_whisper, fake_m2m100):
+    transcribe(video_project, lambda update: None)
+    updates = []
+    assert translate(video_project, lambda update: updates.append(update), translator="m2m100") == []
+    assert [part.vietnamese for part in video_project.segments] == [
+        "Xin chào: Hello there.",
+        "Xin chào: How are you?",
+    ]
+    assert updates[-1].detail == "2/2 đoạn đã xử lý"
+    assert len(fake_m2m100.calls) == 1
+    assert json.loads((video_project.folder / "project.json").read_text(encoding="utf-8"))["segments"][0]["vietnamese"]
+
+
+def test_translate_keeps_vietnamese_source(video_project, fake_whisper):
+    transcribe(video_project, lambda update: None)
+    video_project.language = "vi"
+    assert translate(video_project, lambda update: None) == []
+    assert [part.vietnamese for part in video_project.segments] == ["Hello there.", "How are you?"]
+
+
+def test_translate_rejects_unsupported_language(video_project, fake_whisper, fake_m2m100, monkeypatch):
+    transcribe(video_project, lambda update: None)
+    video_project.language = "xx"
+    with pytest.raises(PipelineError, match="chưa hỗ trợ mã ngôn ngữ"):
+        translate(video_project, lambda update: None, translator="m2m100")
+
+
+def test_translate_falls_back_to_m2m100_when_gemma_is_unavailable(
+    video_project, fake_whisper, fake_m2m100, monkeypatch
+):
+    transcribe(video_project, lambda update: None)
+    updates = []
+
+    def unavailable(project, progress, cancel):
+        raise TranslatorUnavailable("Ollama không khởi động được")
+
+    monkeypatch.setattr(translation_package, "translate_gemma", unavailable)
+    notes = translate(video_project, lambda update: updates.append(update), translator="gemma")
+    assert len(notes) == 1 and "M2M100" in notes[0] and "không khởi động" in notes[0]
+    assert any(update.label == "Đang dùng M2M100 dự phòng" for update in updates)
+    assert all(part.vietnamese for part in video_project.segments)
+
+
+def test_translate_gemma_success_skips_m2m100(video_project, fake_whisper, fake_m2m100, monkeypatch):
+    transcribe(video_project, lambda update: None)
+
+    def gemma(project, progress, cancel):
+        for part in project.segments:
+            part.vietnamese = "Gemma: " + part.original
+        return ["ghi chú"]
+
+    monkeypatch.setattr(translation_package, "translate_gemma", gemma)
+    assert translate(video_project, lambda update: None, translator="gemma") == ["ghi chú"]
+    assert fake_m2m100.calls == []
+
+
+def test_translate_propagates_cancellation(video_project, fake_whisper, fake_m2m100):
+    transcribe(video_project, lambda update: None)
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(TaskCancelled):
+        translate(video_project, lambda update: None, translator="m2m100", cancel=cancel)
+
+
+def test_check_voice_timing_and_preview(video_project, fake_whisper, fake_m2m100, fake_provider):
+    transcribe(video_project, lambda update: None)
+    translate(video_project, lambda update: None, translator="m2m100")
+    video_project.tts_provider, video_project.voice = "fake", "Giọng thử"
+    results = check_voice_timing(video_project, lambda update: None)
+    assert [type(result) for result in results] == [VoiceTiming, VoiceTiming]
+    assert all(not result.error for result in results)
+    assert fake_provider.calls == ["Xin chào: Hello there.", "Xin chào: How are you?"]
+    preview = preview_voice(video_project, video_project.segments[0], lambda update: None, None)
+    assert preview.is_file() and preview.name == "preview-vi.wav"
+
+
+def test_validate_voice_project(video_project, fake_whisper):
+    transcribe(video_project, lambda update: None)
+    with pytest.raises(PipelineError, match="chưa có bản dịch"):
+        validate_voice_project(video_project)
+    for part in video_project.segments:
+        part.vietnamese = ""
+    with pytest.raises(PipelineError, match="ít nhất một đoạn"):
+        validate_voice_project(video_project)
+    video_project.segments[0].vietnamese = "Xin chào"
+    video_project.voice = ""
+    with pytest.raises(PipelineError, match="chọn giọng"):
+        validate_voice_project(video_project)
+    video_project.voice = "Hoài Mỹ"
+    validate_voice_project(video_project)
+    video_project.tts_provider = "nope"
+    with pytest.raises(PipelineError, match="chọn giọng"):
+        validate_voice_project(video_project)
+
+
+def test_export_project_writes_mp3_and_mp4(video_project, fake_whisper, fake_m2m100, fake_provider, tmp_path):
+    import av
+
+    transcribe(video_project, lambda update: None)
+    translate(video_project, lambda update: None, translator="m2m100")
+    video_project.tts_provider, video_project.voice = "fake", "Giọng thử"
+    video_project.title = 'Video "thử": phần 1/2'
+    output = tmp_path / "out"
+    output.mkdir()
+    updates = []
+    folder, fast = export_project(video_project, output, lambda update: updates.append(update))
+    assert folder.parent == output and folder.name.startswith("Video _thử__ phần 1_2 - Tieng Viet - ")
+    assert sorted(path.name for path in folder.iterdir()) == ["Tieng Viet.mp3", "Tieng Viet.mp4"]
+    assert fast == []
+    with av.open(str(folder / "Tieng Viet.mp4")) as container:
+        assert abs(container.duration / av.time_base - 3.0) < 0.2
+    assert [update.label for update in updates if update.stage == "export"][-1] == "Đang xuất MP4 · Tệp 2/2"
+    assert [path.name for path in output.iterdir()] == [folder.name]
+    assert (video_project.folder / "speech").is_dir()
+
+
+def test_export_reports_segments_read_at_maximum_speed(
+    video_project, fake_whisper, fake_m2m100, fake_provider, tmp_path
+):
+    transcribe(video_project, lambda update: None)
+    translate(video_project, lambda update: None, translator="m2m100")
+    video_project.tts_provider, video_project.voice = "fake", "Giọng thử"
+    # The fake engine writes 0.05 s per character; this segment cannot fit even at 2x.
+    video_project.segments[1].vietnamese = "x" * 400
+    output = tmp_path / "out"
+    output.mkdir()
+    with pytest.raises(PipelineError, match="Lỗi giọng đọc tại 00:01.4"):
+        export_project(video_project, output, lambda update: None)
+    assert list(output.iterdir()) == []
+    # 66 characters make a 3.3 s clip for a 1.7 s window: the estimate lands above 2x, so the cap is used.
+    video_project.segments[1].vietnamese = "y" * 66
+    folder, fast = export_project(video_project, output, lambda update: None)
+    assert fast == [1.4]

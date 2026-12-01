@@ -106,7 +106,7 @@ try {
         Join-Path $installRoot 'data'
     }
     $existingVenv = if ($env:LONGTIENGVIET_VENV) { $env:LONGTIENGVIET_VENV } else { Join-Path $dataDir 'venv' }
-    $reuseExisting = (Test-Path -LiteralPath (Join-Path $existingVenv '.longtiengviet-deps-v2') -PathType Leaf) -and
+    $reuseExisting = (Test-Path -LiteralPath (Join-Path $existingVenv '.longtiengviet-deps-v3') -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $existingVenv 'Scripts\python.exe') -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $existingVenv 'Scripts\pythonw.exe') -PathType Leaf)
     $downloads = Join-Path $installRoot 'downloads'
@@ -128,7 +128,7 @@ try {
         # Restore missing files in this versioned app directory if an earlier extraction stopped.
         New-Item -ItemType Directory -Path $pythonDir -Force | Out-Null
         Invoke-Required -Executable $tar -Arguments @('-xzf', $archive, '-C', $pythonDir)
-        Invoke-Required -Executable $python -Arguments @('-I', '-c', 'import tkinter, venv; tkinter.Tcl()')
+        Invoke-Required -Executable $python -Arguments @('-I', '-c', 'import ssl, sqlite3, venv')
         New-Item -ItemType File -Path $pythonReady -Force | Out-Null
     }
 
@@ -180,6 +180,11 @@ try {
         Invoke-Required -Executable $venvPython -Arguments @('-I', '-m', 'pip', '--isolated', 'install',
             '--disable-pip-version-check', '--no-compile', '--only-binary=:all:', '-r', $requirements)
     }
+    # The app is a package under src\; a .pth file in the venv puts it on sys.path, so no pip install is needed.
+    # Written on every run: an environment reused from an earlier version must see the package too.
+    $sitePackages = Join-Path $venv 'Lib\site-packages'
+    New-Item -ItemType Directory -Path $sitePackages -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $sitePackages 'videovietdub.pth'), ((Join-Path $PSScriptRoot 'src') + "`r`n"))
     if ($UpdateYouTube) {
         Invoke-Required -Executable $venvPython -Arguments @('-I', '-m', 'pip', '--isolated', 'install',
             '--disable-pip-version-check', '--upgrade', '--only-binary=:all:', 'yt-dlp[default]')
@@ -192,32 +197,30 @@ try {
     if ($activate -or $CheckOnly -or $UpdateYouTube) {
         Write-Host '[4/4] Dang kiem tra moi truong...'
         Invoke-Required -Executable $venvPython -Arguments @('-I', '-m', 'pip', 'check')
-        $env:LONGTIENGVIET_APP = $PSScriptRoot
+        # No sys.path insert here: the probe proves the .pth file exposes the package exactly as the app will.
         $probe = @'
-import os
 import subprocess
 import sys
-import tkinter
-sys.path.insert(0, os.environ.get('LONGTIENGVIET_APP', '.'))
-import runtime
+import videovietdub.runtime as runtime
 runtime.use_bundled_vc_runtime()
 try:
-    import av, ctranslate2, onnxruntime, faster_whisper, sentencepiece, edge_tts, imageio_ffmpeg, piper
+    import av, ctranslate2, onnxruntime, faster_whisper, sentencepiece, edge_tts, imageio_ffmpeg, piper, yt_dlp
+    from PySide6 import QtWidgets
+    import videovietdub.core, videovietdub.ui.mainwindow
 except (ImportError, OSError) as error:
     if 'DLL load failed' not in str(error) and getattr(error, 'winerror', None) not in (126, 127):
         raise
     print(error, file=sys.stderr)
     sys.exit(42)
-root = tkinter.Tk()
-root.withdraw()
-root.destroy()
+app = QtWidgets.QApplication([])
+app.quit()
 subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], stdout=subprocess.DEVNULL, check=True)
-print('Python', sys.version.split()[0], '| Tk, FFmpeg, and native packages OK')
+print('Python', sys.version.split()[0], '| Qt, FFmpeg, and native packages OK')
 '@
-        & $venvPython -I -c $probe
+        & $venvPython -I -X utf8 -c $probe
         if ($LASTEXITCODE -eq 42) {
             Install-VisualCpp -Directory $downloads
-            Invoke-Required -Executable $venvPython -Arguments @('-I', '-c', $probe)
+            Invoke-Required -Executable $venvPython -Arguments @('-I', '-X', 'utf8', '-c', $probe)
         } elseif ($LASTEXITCODE -ne 0) {
             throw "Environment check failed (code $LASTEXITCODE). See the message above."
         }
@@ -228,8 +231,8 @@ print('Python', sys.version.split()[0], '| Tk, FFmpeg, and native packages OK')
         Write-Host "San sang. Python rieng: $venvPython"
         Write-Host "Du lieu du an: $dataDir"
     } else {
-        $app = Join-Path $PSScriptRoot 'app.py'
-        Start-Process -FilePath $venvPythonw -ArgumentList ('"' + $app + '"') -WorkingDirectory $PSScriptRoot
+        # -B keeps __pycache__ out of src\; the package is found through the .pth file written above.
+        Start-Process -FilePath $venvPythonw -ArgumentList '-X', 'utf8', '-B', '-m', 'videovietdub' -WorkingDirectory $PSScriptRoot
     }
 } catch {
     [Console]::Error.WriteLine("Long Tieng Viet: $($_.Exception.Message)")
