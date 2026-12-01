@@ -1,0 +1,4 @@
+# Windows reads these with its own parser; keep CRLF whichever machine checks out or packages.
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.iss text eol=crlf

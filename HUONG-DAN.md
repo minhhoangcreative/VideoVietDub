@@ -1,0 +1,112 @@
+# Lồng tiếng Việt
+
+Ứng dụng Windows có giao diện tiếng Việt. Bạn có thể tải một video YouTube, duyệt bản dịch theo từng mốc thời gian và xuất MP3 cùng MP4 sau khi chốt.
+
+## Cài và mở trên máy Windows mới
+
+1. Chép tệp ZIP sang máy mới và chọn **Extract All / Giải nén tất cả**.
+2. Mở thư mục đã giải nén và bấm đúp **Mo-Long-Tieng-Viet.cmd**. Nếu Windows hiện cảnh báo bảo mật, chọn **Run**. Lần đầu, đợi cửa sổ cài đặt chạy xong, khoảng 5 đến 15 phút tuỳ mạng. Giao diện sẽ tự mở. Các lần sau, bấm đúp cùng tệp để mở.
+
+Máy cần **Windows 10 hoặc 11 x64 (Intel/AMD)**, không chạy trên máy ARM64; khoảng **5 GB** đĩa trống, khuyến nghị **8 GB RAM** và Internet ổn định. Bộ cài tự chuẩn bị Python, Node.js, FFmpeg và các thư viện trong thư mục riêng của tài khoản Windows. ZIP đã kèm bộ Visual C++ Runtime trong thư mục `vc-runtime` nên thường **không cần quyền admin**; nếu thư mục đó bị thiếu và máy chưa có runtime, bộ cài sẽ tải phiên bản chính thức và Windows có thể hỏi quyền cài **một lần**. Bạn không cần cài Git, Python hoặc Node.js trước, không cần tài khoản công ty và không cần API key. Máy công ty có thể chặn script PowerShell hoặc chặn GitHub, PyPI, Hugging Face bằng chính sách nhóm; khi đó cần bộ phận IT mở khóa. [Python để chạy ứng dụng](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124) · [Node.js](https://nodejs.org/en/blog/release/v24.22.3) · [Microsoft Visual C++ Runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)
+
+Lần phân tích đầu có thể tải thêm khoảng **1 GB mô hình** cho chép lời và M2M100. Nếu dùng **TranslateGemma 4B** (bộ dịch mặc định), lần đầu ứng dụng hỏi trước khi tải thêm khoảng **5 GB** cho Ollama và mô hình; xem mục [Bộ dịch TranslateGemma](#bộ-dịch-translategemma). Nhận diện và dịch chạy trên máy. Tải video YouTube và tạo giọng tiếng Việt cần Internet.
+
+### Lệnh có sẵn
+
+Nếu muốn chạy bằng lệnh, mở PowerShell trong thư mục đã giải nén và chọn lệnh phù hợp.
+
+```powershell
+# Tu dong cai moi thu can thiet va mo giao dien
+.\Mo-Long-Tieng-Viet.cmd
+
+# Tu dong cai va kiem tra thu vien, khong mo giao dien
+.\Mo-Long-Tieng-Viet.cmd --check
+
+# Tuy chon khi YouTube doi cach tai video
+.\Mo-Long-Tieng-Viet.cmd --update-youtube
+```
+
+Lệnh `--check` cài các phiên bản trong `requirements-win-x64.txt` vào môi trường Python riêng rồi kiểm tra Tk, FFmpeg và các thư viện. Nếu muốn cài lại các thư viện thủ công, dùng đường dẫn **Python riêng** do lệnh `--check` in ra.
+
+```powershell
+& 'DUONG_DAN_PYTHON_RIENG_DA_IN_RA' -m pip install --only-binary=:all: -r .\requirements-win-x64.txt
+```
+
+### Đóng gói ZIP gửi máy khác
+
+Đặt `VideoVietDub-Setup.exe` trên Desktop rồi bấm đúp **Dong-Goi-Zip.cmd**. Nếu bộ cài nằm ở thư mục khác, kéo tệp đó thả lên **Dong-Goi-Zip.cmd**. Tệp `VideoVietDub-Setup.zip` xuất hiện trên Desktop và chứa đúng bộ cài đã chọn. Trên máy nhận, giải nén ZIP và mở `VideoVietDub-Setup.exe`.
+
+Để tạo lại gói ZIP cài qua mạng bằng lệnh cũ, chạy `Dong-Goi-Zip.cmd -Portable` trên máy build có Git.
+
+### Bản cài Setup.exe (VideoVietDub)
+
+**VideoVietDub-Setup.exe** cài ứng dụng và tạo lối tắt từ một tệp. Bộ cài có dung lượng khoảng 200 MB và chứa Python, Node.js cùng thư viện để cài offline.
+
+- **Đóng gói:** máy build cần Git và Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`, một lần). Bấm đúp **Xay-Dung-Setup.cmd**; tệp `VideoVietDub-Setup.exe` xuất hiện trên Desktop cùng SHA-256. Script tải đúng hai bản Python và Node đã pin trong `Cai-Dat-Windows.ps1`, lấy wheel theo `requirements-win-x64.txt`, sao chép 8 DLL Visual C++ từ System32 và gói mọi thứ bằng LZMA2.
+- **Cài trên máy mới.** Bấm đúp `VideoVietDub-Setup.exe` rồi làm theo các bước trên màn hình. Bộ cài chưa ký số. Chương trình cài vào `%LOCALAPPDATA%\Programs\VideoVietDub` theo tài khoản Windows hiện tại. Thư mục dữ liệu mặc định là `%LOCALAPPDATA%\LongTiengViet`. Bộ cài dùng lại `%LOCALAPPDATA%\LongTiengViet-Windows\data` nếu đó là thư mục dữ liệu duy nhất của bản ZIP hiện có.
+- **Sau khi cài:** mở qua lối tắt Start menu hoặc Desktop (tuỳ chọn). Lối tắt chạy `pythonw.exe -X utf8 app.py`, không mở cửa sổ lệnh. Lần đầu dùng vẫn tải mô hình và VieNeu như bản ZIP. Để cập nhật yt-dlp khi YouTube đổi cách tải, chạy `Mo-Long-Tieng-Viet.cmd --update-youtube` trong thư mục cài; tệp này đi kèm bản Setup.
+- **Gỡ cài.** Mở Settings → Apps hoặc chạy trình gỡ trong thư mục cài. Thư mục dữ liệu, gồm dự án, cài đặt, mô hình và môi trường Python, được giữ lại.
+- Bản Setup hỗ trợ Windows 10 và 11 x64 (Intel/AMD).
+
+## Xử lý một video
+
+1. Chọn **Cân bằng** để ưu tiên chất lượng, hoặc **Nhanh** để giảm thời gian chép lời và dịch. Chế độ **Nhanh** có thể cần sửa thêm ở những câu khó. Ở **Bộ dịch**, giữ **TranslateGemma 4B** để dịch theo ngữ cảnh trên máy, hoặc chọn **M2M100** để dịch nhanh bằng mô hình nhẹ. Dán link vào ô **Link video YouTube** và chọn **Tải và dịch**. Nút **Chọn video trên máy…** nhận video bạn đã có. Dùng nội dung bạn có quyền tải và lồng tiếng.
+2. Chọn từng hàng trong danh sách để xem lời gốc, nghe đoạn đó và sửa trong ô **Tiếng Việt · sửa trực tiếp**. Bản chỉnh sửa tự lưu. Chọn **Bỏ qua đoạn này** nếu bạn muốn đoạn đó im lặng.
+3. Chọn **Bộ tạo giọng** và **Giọng đọc**. VieNeu cho phép lọc theo giới tính và vùng miền khi có metadata. Bấm **Nghe mẫu** để thử giọng, **Nghe đoạn Việt** để nghe nội dung đang sửa, hoặc **Tạo lại giọng** để tổng hợp lại đoạn đã chọn.
+4. Bấm **Chốt bản dịch và xuất…** rồi xác nhận. Ứng dụng lưu vào thư mục xuất đã đặt trong **Cài đặt**. Khi hoàn tất, bấm **Mở kết quả** để thấy `Tieng Viet.mp3` và `Tieng Viet.mp4`.
+5. Bấm **Mở dự án** để mở lại bản nháp. Nếu quá trình phân tích hoặc dịch bị gián đoạn, mở bản đã lưu rồi chọn **Phân tích / dịch tiếp**. Các đoạn tiếng Việt đã sửa sẽ được giữ lại.
+
+Thanh tiến độ hiển thị bước hiện tại và thời gian đã chạy. Phần trăm tính theo thao tác có tên ngay trên thanh, như tải âm thanh, căn lời hoặc xuất từng tệp. Thanh chuyển động trong lúc kết nối hoặc nạp mô hình, khi ứng dụng chưa có đủ số liệu để tính phần trăm.
+
+Chế độ **Nhanh** dùng mô hình nhận diện Whisper Base nhỏ hơn. Lần đầu chuyển sang chế độ này, ứng dụng có thể cần tải mô hình riêng. [Whisper Base](https://huggingface.co/Systran/faster-whisper-base)
+
+## Bộ dịch TranslateGemma
+
+**TranslateGemma 4B** là bộ dịch mặc định cho dự án mới. Mô hình chạy trong Ollama ngay trên máy, không gửi văn bản lên dịch vụ đám mây. Ứng dụng dịch theo từng nhóm tối đa 10 dòng lời thoại liên tiếp để mô hình thấy ngữ cảnh của cả đoạn, rồi ghép từng dòng trở về đúng mốc thời gian của nó; mốc thời gian vì vậy không hề thay đổi. Tên người, tên sản phẩm, viết tắt và thuật ngữ kỹ thuật được giữ nguyên dạng gốc trừ khi tiếng Việt có cách gọi phổ biến.
+
+- **Tự kiểm tra và cài đặt.** Trước khi dịch, ứng dụng tìm Ollama đang chạy hoặc đã cài trên máy. Nếu chưa có, và bạn đồng ý trong hộp thoại xác nhận, ứng dụng tải bản Ollama 0.40.19 dạng portable (khoảng 1.7 GB, có kiểm tra SHA-256) vào thư mục `ollama` trong thư mục dữ liệu rồi tự khởi động. Không cần quyền quản trị và không thay đổi PATH của Windows. Nếu máy đã có Ollama từ 0.24.0 trở lên, ứng dụng dùng luôn bản đó.
+- **Tải mô hình.** Mô hình `translategemma:4b` (khoảng 3.3 GB) được tải qua Ollama về `%USERPROFILE%\.ollama\models`, cùng chỗ với các mô hình Ollama khác nếu bạn đã dùng Ollama. Ứng dụng hỏi trước khi tải Ollama hoặc mô hình lần đầu; cần khoảng 7 GB chỗ trống trên ổ đĩa. Chọn **Không** để dùng M2M100 cho video đó.
+- **Máy tính.** Với card NVIDIA (ví dụ GTX 1060), Ollama tự dùng GPU khi driver đủ mới; hãy cập nhật driver NVIDIA nếu muốn chạy GPU. Không có GPU, mô hình chạy trên CPU, khoảng 3–8 giây cho một đoạn trên máy văn phòng. RAM 16 GB là đủ: mô hình chỉ nạp một bản, ngữ cảnh giới hạn ở 4096 token, và sau khi dịch xong mô hình được giải phóng khỏi RAM và VRAM để dành chỗ cho bộ tạo giọng. Chọn **Hủy tác vụ** để dừng lúc tải, lúc chép lời, lúc dịch hoặc lúc tạo giọng.
+- **Bộ nhớ đệm.** Bản dịch được lưu trong `translations.sqlite` theo ngôn ngữ gốc, câu chữ và phiên bản mô hình. Dự án dịch lại hoặc chép lời lại dùng kết quả có sẵn, không dịch trùng.
+- **Dự phòng.** Nếu Ollama không cài được, không khởi động được hoặc lỗi giữa chừng, ứng dụng tự chuyển sang **M2M100** cho các đoạn còn lại và báo rõ trong thông báo. Chọn **M2M100** ở **Bộ dịch** để dùng trực tiếp; đây là mô hình nhẹ, chạy CPU, không cần Ollama.
+- **Nhật ký.** Ollama ghi vào `ollama.log` trong thư mục dữ liệu. Dòng chảy công việc và các bước xử lý lỗi ghi vào `app.log`.
+
+## Nhiều dự án cùng lúc
+
+Mỗi cửa sổ giữ một dự án. Bấm **Cửa sổ mới** trên thanh tiêu đề, hoặc bấm đúp **Mo-Long-Tieng-Viet.cmd** lần nữa, để mở thêm cửa sổ rồi dán link video khác. Cửa sổ này có thể đang chép lời trong khi bạn duyệt bản dịch ở cửa sổ khác. Tiêu đề cửa sổ cho biết dự án đang mở.
+
+- Mỗi cửa sổ nạp riêng mô hình chép lời và dịch, cần khoảng 1,5 GB RAM khi đã chạy, chưa kể VieNeu. CPU được chia sẻ nên hai cửa sổ cùng phân tích sẽ chậm hơn mỗi cửa sổ một mình. Máy 8 GB nên mở tối đa hai cửa sổ.
+- Một dự án chỉ mở ở một cửa sổ. Nếu dự án đã mở ở cửa sổ khác, ứng dụng báo và không mở lại, để bản sửa ở hai cửa sổ không ghi đè nhau.
+- Lần đầu dùng VieNeu, chỉ một cửa sổ cài môi trường. Cửa sổ khác đợi xong rồi dùng lại.
+- Với TranslateGemma, mọi cửa sổ dùng chung một máy chủ Ollama và một mô hình đã nạp, nên RAM không tăng theo số cửa sổ. Lần đầu chỉ một cửa sổ cài Ollama và tải mô hình; cửa sổ khác chờ xong rồi dùng lại. Máy chủ chỉ dừng khi cửa sổ cuối cùng đóng.
+- Cài đặt thư mục và giọng đọc được lưu chung cho mọi cửa sổ. Đổi ở cửa sổ nào thì cửa sổ đó áp dụng ngay; cửa sổ khác áp dụng khi bạn mở lại cửa sổ đó. Nhật ký `app.log` dùng chung và ghi kèm số tiến trình để phân biệt cửa sổ.
+
+## Thu nhỏ và phóng to cửa sổ
+
+Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%. Khi thu nhỏ cửa sổ, các nhóm nút tự xuống hàng và vùng sửa bản dịch chuyển xuống dưới bảng. Dùng thanh cuộn ngoài cùng bên phải để đến nhóm tạo giọng và xuất tệp. Bảng lời thoại có thanh cuộn ngang để đọc các câu dài.
+
+## Cài đặt thư mục
+
+- **Thư mục làm việc** chứa video nguồn, bản nháp và âm thanh trung gian. Đổi thư mục sẽ áp dụng cho các dự án mới. Các dự án cũ vẫn xuất hiện trong **Mở dự án** và dùng thư mục hiện có của chúng.
+- **Thư mục xuất MP3/MP4** mặc định là **LongTiengViet-Ket-Qua** trên Desktop. Mỗi lần xuất tạo một thư mục con chứa hai tệp. Bạn có thể đổi nơi lưu bất cứ lúc nào trong **Cài đặt** khi ứng dụng đang rảnh.
+
+## Âm thanh và dữ liệu
+
+- MP3 chứa lời đọc theo mốc thời gian của video. MP4 giữ hình và thay toàn bộ luồng âm thanh gốc bằng lời Việt, vì vậy nhạc và hiệu ứng trong luồng âm thanh gốc cũng được thay thế. Đoạn dịch dài có thể được đọc nhanh để khớp hình.
+- Whisper nhận diện **ngôn ngữ chính** của video. Video xen kẽ nhiều ngôn ngữ, nhiều tạp âm hoặc nói chồng tiếng có thể cần sửa tay. Những ngôn ngữ mô hình dịch không hỗ trợ vẫn có thể được nhập tiếng Việt thủ công.
+- Chép lời và dịch chạy trên máy sau khi tải mô hình. **Hoài Mỹ** và **Nam Minh** gửi lời cần đọc tới dịch vụ Microsoft Edge khi bạn xác nhận xuất. Nếu Edge bị ngắt kết nối, ứng dụng giữ các câu đã tạo và thử lại từng câu. [Edge TTS](https://github.com/rany2/edge-tts)
+- **Piper (trên máy)** tạo một giọng Việt riêng sau khi tải mô hình khoảng 63 MB. Có thể dùng giọng này khi Edge gặp lỗi hoặc khi không có Internet. [Piper](https://github.com/OHF-Voice/piper1-gpl) · [Mô hình VAIS 1000](https://huggingface.co/rhasspy/piper-voices/blob/320d5f7f7751a17ef6512d5c23863056c6a11c0f/vi/vi_VN/vais1000/medium/MODEL_CARD)
+- **VieNeu-TTS v3 Turbo** là lựa chọn mặc định cho dự án mới khi chưa lưu một lựa chọn khác. **v3 Nano** có mô hình nhẹ hơn và tốc độ cao hơn, phù hợp khi Turbo chạy chậm. Giọng dựng sẵn được lấy từ API SDK. Ứng dụng chạy ONNX Runtime trên CPU, dùng giọng dựng sẵn và tải mô hình chính thức khi cần. [SDK VieNeu](https://docs.vieneu.io/docs/sdk/standard-mode/) · [Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) · [Nano](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano)
+- Lần đầu dùng VieNeu, ứng dụng cài `vieneu==3.8.5` và `onnxruntime==1.32.0` trong môi trường `vieneu-3.8.5` riêng. Cache mô hình nằm ở `vieneu-hf` trong thư mục dữ liệu. Nếu VieNeu gặp lỗi, có thể chọn **Microsoft Edge TTS** hoặc **Piper TTS**. Nhật ký VieNeu nằm ở `vieneu.log`.
+- Âm thanh được dùng lại theo bộ tạo giọng, giọng và câu chữ. **Tạo lại giọng** chỉ đổi bản đọc của đoạn đang chọn. **Hủy tác vụ** giữ bản dịch và các đoạn đã tạo. Trong lúc Piper đọc một câu, yêu cầu hủy có hiệu lực khi câu kết thúc.
+- Trong ô sửa tiếng Việt, đặt **Tốc độ dự án** cho toàn bộ lời thoại và chọn tốc độ riêng ở **Đoạn** khi cần. Chọn **Theo dự án** để dùng lại tốc độ chung. Các mức từ 0,75× đến 2× được lưu trong bản nháp. Nghe thử dùng tốc độ đã đặt và kết quả kiểm tra hiển thị tốc độ dùng để xếp lời vào khung.
+- Khi chọn một đoạn, **Khoảng lặng sau** hiển thị thời gian từ cuối đoạn đó đến mốc bắt đầu đoạn kế tiếp, hoặc đến hết video. Câu dài chỉ mượn phần cần dùng trong khoảng này. Nếu vẫn thiếu thời gian, ứng dụng có thể mượn tối đa 0,45 giây phía trước rồi tăng tốc tối đa 2×. Nếu câu vẫn chưa vừa, ứng dụng báo mốc cần rút gọn, ví dụ `04:48.7`. Bản xuất Turbo giữ âm thanh 48 kHz. Các đoạn giọng được cân bằng âm lượng trước khi ghép.
+- Bấm **Kiểm tra độ dài** để kiểm tra toàn bộ bản dịch trước khi xuất. Danh sách cho thấy thời lượng đọc ở 1×, khung có thể dùng và tốc độ dự kiến. Các đoạn cần chỉnh hiện màu đỏ ở đầu danh sách. Bấm đúp vào dòng đỏ để mở đúng đoạn, rồi kiểm tra lại sau khi sửa. Âm thanh tạo trong lúc kiểm tra được dùng lại khi xuất nếu bạn giữ nguyên câu chữ và giọng.
+- Thư mục làm việc mặc định là `%LOCALAPPDATA%\LongTiengViet\projects` trên bản Desktop đã cài, hoặc `%LOCALAPPDATA%\LongTiengViet-Windows\data\projects` trên máy mới. Nếu thư mục cá nhân có chữ không thuộc bảng mã hệ thống, ví dụ tên người dùng tiếng Việt trên Windows tiếng Anh, bộ cài dùng `C:\ProgramData\LongTiengViet-Windows\data\projects` để công cụ nén của Windows đọc được đường dẫn. Mô hình, cài đặt và `app.log` vẫn nằm trong thư mục dữ liệu của ứng dụng. Gói ZIP chỉ chứa ứng dụng, trình cài đặt và bộ Visual C++ Runtime.
+- YouTube có thể giới hạn tải theo video hoặc mạng. Nếu một link gặp lỗi, dùng tệp video trên máy hoặc đóng bản ứng dụng này, chạy `--update-youtube` rồi mở lại.
+
+## Thành phần
+
+Ứng dụng dùng Tkinter, yt-dlp để tải, Faster Whisper để chép lời, TranslateGemma qua Ollama hoặc M2M100 để dịch, Edge TTS, Piper hoặc VieNeu để tạo giọng và FFmpeg để xuất tệp. [yt-dlp](https://github.com/yt-dlp/yt-dlp) · [Faster Whisper](https://github.com/SYSTRAN/faster-whisper) · [TranslateGemma](https://ollama.com/library/translategemma) · [Ollama](https://github.com/ollama/ollama) · [M2M100](https://huggingface.co/facebook/m2m100_418M) · [Bản M2M100 INT8](https://huggingface.co/gn64/M2M100_418M_CTranslate2) · [FFmpeg](https://ffmpeg.org/)
+
+Ollama dùng giấy phép MIT. TranslateGemma dùng [Gemma Terms of Use](https://ai.google.dev/gemma/terms). SDK VieNeu, các mô hình Turbo và Nano cùng giọng dựng sẵn, bộ mã hóa MOSS ONNX và SEA-G2P dùng Apache-2.0. ONNX Runtime dùng MIT. Mô hình và thư viện được tải trực tiếp từ nguồn phân phối ở lần sử dụng đầu. [Giấy phép VieNeu](https://github.com/pnnbao97/VieNeu-TTS/blob/main/LICENSE) · [MOSS ONNX](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX) · [SEA-G2P](https://pypi.org/project/sea-g2p/0.11.0/) · [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)
