@@ -172,6 +172,24 @@ def set_banner(frame, text, kind="info"):
     frame.style().polish(frame)
 
 
+def summary_box(parent=None):
+    """A light grey rounded box for summaries; the caller adds widgets to ``box.box_layout``."""
+    box = QFrame(parent)
+    box.setObjectName("SummaryBox")
+    box.box_layout = QVBoxLayout(box)
+    box.box_layout.setContentsMargins(theme.SPACING["lg"], 14, theme.SPACING["lg"], 14)
+    box.box_layout.setSpacing(4)
+    return box
+
+
+def icon_label(icon_name, color=None, size=18, parent=None):
+    """A fixed-size label showing one icon (for rows that pair an icon with text)."""
+    label = QLabel(parent)
+    label.setPixmap(icons.pixmap(icon_name, color or theme.MUTED, size))
+    label.setFixedSize(size, size)
+    return label
+
+
 def divider(horizontal=True, parent=None):
     frame = QFrame(parent)
     frame.setObjectName("Divider")

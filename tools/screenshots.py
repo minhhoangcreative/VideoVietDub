@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import sys
 
+from PySide6.QtCore import QEvent
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -120,7 +122,11 @@ def sample_project(Project, Segment):
     return project
 
 
-def shot(window, path: Path):
+def shot(window, path: Path, app=None):
+    if app is not None:
+        # Widgets replaced with deleteLater() must be gone before the grab, as they would be in the real loop.
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
     window.repaint()
     path.parent.mkdir(parents=True, exist_ok=True)
     window.grab().save(str(path))
@@ -181,7 +187,7 @@ def main():
 
     if "source-empty" in pages:
         resize("1280x800")
-        shot(window, name("source-empty", "1280x800"))
+        shot(window, app=app, path=name("source-empty", "1280x800"))
     project = sample_project(Project, Segment)
     studio.analyzed((project, "", []))
     if "source" in pages:
@@ -197,13 +203,13 @@ def main():
         )
         for size in sizes:
             resize(size)
-            shot(window, name("source", size))
+            shot(window, app=app, path=name("source", size))
     if "review" in pages:
         studio.show_page(StepId.REVIEW)
         studio.review.table.selectRow(6)
-        for size in sizes[:1]:
+        for size in sizes:
             resize(size)
-            shot(window, name("review", size))
+            shot(window, app=app, path=name("review", size))
     if "translate" in pages:
         studio.show_page(StepId.TRANSLATE)
         studio.show_progress(
@@ -211,19 +217,19 @@ def main():
             "running",
         )
         resize("1280x800")
-        shot(window, name("translate", "1280x800"))
+        shot(window, app=app, path=name("translate", "1280x800"))
     if "voice" in pages:
         studio.show_page(StepId.VOICE)
         studio.show_progress(
             Progress("voice", "Đang tạo giọng · Microsoft Edge TTS", 0.4, "4/10 câu giọng đọc đã sẵn sàng"), "running"
         )
         resize("1280x800")
-        shot(window, name("voice", "1280x800"))
+        shot(window, app=app, path=name("voice", "1280x800"))
     if "export" in pages:
         studio.show_page(StepId.EXPORT)
         studio.show_progress(Progress("export", "Đang xuất MP4 · Tệp 2/2", 0.8), "running")
         resize("1280x800")
-        shot(window, name("export", "1280x800"))
+        shot(window, app=app, path=name("export", "1280x800"))
     if "settings" in pages:
         from videovietdub.ui.dialogs.settings import SettingsDialog
 
@@ -231,7 +237,7 @@ def main():
         dialog = SettingsDialog(studio.folders, window)
         dialog.show()
         app.processEvents()
-        shot(dialog, out / f"settings-{'1280x800'}@{scale}x.png")
+        shot(dialog, app=app, path=out / f"settings-{'1280x800'}@{scale}x.png")
         dialog.close()
     if "timing" in pages:
         studio.show_timing_report(
@@ -257,7 +263,7 @@ def main():
             ],
         )
         app.processEvents()
-        shot(studio.timing_report, out / f"timing-1280x800@{scale}x.png")
+        shot(studio.timing_report, app=app, path=out / f"timing-1280x800@{scale}x.png")
     studio.elapsed_timer.stop()
     studio.session.cleanup()
     window.close()

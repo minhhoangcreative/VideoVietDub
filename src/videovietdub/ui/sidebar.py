@@ -137,6 +137,7 @@ class StepItem(QFrame):
         rail = QVBoxLayout()
         rail.setContentsMargins(0, NODE_TOP, 0, 0)
         rail.setSpacing(0)
+        self.rail_layout = rail
         self.node = plain_node()
         rail.addWidget(self.node, 0, Qt.AlignHCenter)
         rail.addStretch(1)
@@ -171,6 +172,15 @@ class StepItem(QFrame):
     def state(self):
         return self._state
 
+    def _replace_node(self, node):
+        """Swaps the rail node (label <-> spinner) in place so the rail line stays continuous."""
+        index = self.rail_layout.indexOf(self.node)
+        self.rail_layout.removeWidget(self.node)
+        self.node.hide()
+        self.node.deleteLater()
+        self.node = node
+        self.rail_layout.insertWidget(max(index, 0), node, 0, Qt.AlignHCenter)
+
     def node_center(self):
         """The node's centre in coordinates of the enclosing sidebar (for the painted rail)."""
         return self.node.mapTo(self.parentWidget(), QPoint(self.node.width() // 2, self.node.height() // 2))
@@ -181,13 +191,10 @@ class StepItem(QFrame):
         if state == StepState.RUNNING and not isinstance(self.node, Spinner):
             spinner = Spinner(theme.PRIMARY)
             spinner.start()
-            self.node.deleteLater()
-            self.node = spinner
+            self._replace_node(spinner)
         elif state != StepState.RUNNING and isinstance(self.node, Spinner):
             self.node.stop()
-            self.node.deleteLater()
-            self.node = plain_node()
-            self.layout().itemAt(0).widget().layout().insertWidget(0, self.node, 0, Qt.AlignHCenter)
+            self._replace_node(plain_node())
         if state == StepState.RUNNING:
             pass
         elif state == StepState.ERROR:

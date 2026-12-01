@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel
 
 from videovietdub.core import Project
 from videovietdub.runtime import format_timestamp
+from videovietdub.ui import icons, theme, widgets
 from videovietdub.ui.pages.base import StepPage, make_combo
 from videovietdub.ui.state import StepId, UiState
 
-EMPTY_TEXT = "Chưa có dự án. Dán link ở trang Nguồn video rồi bấm Tải và dịch."
+EMPTY_TEXT = "Chưa có dự án. Dán liên kết video ở trang Nguồn video rồi bấm Tải và dịch."
 GO_TO_SOURCE = "Đến Nguồn video"
 
 
@@ -29,43 +30,58 @@ def language_name(code):
 
 
 class _StatusPage(StepPage):
+    """A card that either explains the stage's result or tells the user to start at the source page."""
+
     retry_requested = Signal()
 
-    def _build_status(self):
-        self.facts = QVBoxLayout()
-        self.facts.setSpacing(4)
+    def _build_status(self, facts):
+        """``facts``: icon names for the fact rows (an empty name leaves the icon cell blank)."""
+        self.facts_box = widgets.summary_box()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(theme.SPACING["md"])
+        grid.setVerticalSpacing(theme.SPACING["sm"])
+        grid.setColumnStretch(1, 1)
         self.fact_labels = []
-        for _ in range(4):
-            label = QLabel()
-            label.setObjectName("Muted")
+        for row, icon_name in enumerate(facts):
+            icon = QLabel()
+            if icon_name:
+                icon.setPixmap(icons.pixmap(icon_name, theme.MUTED, 18))
+                icon.setFixedWidth(18)
+            icon.setAlignment(Qt.AlignTop)
+            grid.addWidget(icon, row, 0, Qt.AlignTop)
+            label = widgets.muted_label("")
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.facts.addWidget(label)
+            grid.addWidget(label, row, 1)
             self.fact_labels.append(label)
-        self.content_layout.addLayout(self.facts)
-        self.retry_button = QPushButton("Phân tích / dịch tiếp")
+        self.facts_box.box_layout.addLayout(grid)
+        self.content_layout.addWidget(self.facts_box)
+
+        actions = QHBoxLayout()
+        self.retry_button = widgets.button("Phân tích / dịch tiếp", "refresh-cw")
         self.retry_button.clicked.connect(self.retry_requested)
-        row = QVBoxLayout()
-        row.addWidget(self.retry_button, 0, Qt.AlignLeft)
-        self.content_layout.addLayout(row)
-        self.empty_label = QLabel(EMPTY_TEXT)
-        self.empty_label.setObjectName("Muted")
+        actions.addWidget(self.retry_button)
+        actions.addStretch(1)
+        self.content_layout.addLayout(actions)
+
+        self.empty_box = widgets.summary_box()
+        self.empty_label = widgets.muted_label(EMPTY_TEXT)
         self.empty_label.setWordWrap(True)
-        self.content_layout.addWidget(self.empty_label)
-        self.go_button = QPushButton(GO_TO_SOURCE)
+        self.empty_box.box_layout.addWidget(self.empty_label)
+        self.go_button = widgets.button(GO_TO_SOURCE, "arrow-right", kind="primary")
         self.go_button.clicked.connect(lambda: self.navigate.emit(StepId.SOURCE))
-        go_row = QVBoxLayout()
-        go_row.addWidget(self.go_button, 0, Qt.AlignLeft)
-        self.content_layout.addLayout(go_row)
+        row = QHBoxLayout()
+        row.addWidget(self.go_button)
+        row.addStretch(1)
+        self.empty_box.box_layout.addLayout(row)
+        self.content_layout.addWidget(self.empty_box)
         self.content_layout.addStretch(1)
 
     def _show_presence(self, project: Project | None):
         has_project = project is not None
-        for label in self.fact_labels:
-            label.setVisible(has_project)
+        self.facts_box.setVisible(has_project)
         self.retry_button.setVisible(has_project)
-        self.empty_label.setVisible(not has_project)
-        self.go_button.setVisible(not has_project)
+        self.empty_box.setVisible(not has_project)
 
     def apply_state(self, state: UiState):
         super().apply_state(state)
@@ -75,11 +91,12 @@ class _StatusPage(StepPage):
 
 class TranscribePage(_StatusPage):
     def __init__(self, parent=None):
-        super().__init__(StepId.TRANSCRIBE, parent)
-        self.subtitle.setText(
-            "Whisper nhận diện lời nói và ngôn ngữ chính của video. Bước này chạy tự động sau khi tải."
+        super().__init__(
+            StepId.TRANSCRIBE,
+            "file-text",
+            "Whisper nhận diện lời nói và ngôn ngữ chính của video. Bước này chạy tự động sau khi tải.",
         )
-        self._build_status()
+        self._build_status(("file-text", "languages", "list-video", "clock"))
 
     def show_project(self, project: Project | None, rapid=False):
         self._show_presence(project)
@@ -97,16 +114,19 @@ class TranslatePage(_StatusPage):
     translator_changed = Signal(str)
 
     def __init__(self, parent=None):
-        super().__init__(StepId.TRANSLATE, parent)
-        self.subtitle.setText("Bản dịch được tạo theo từng đoạn, giữ nguyên mốc thời gian. Sửa ở trang Duyệt bản dịch.")
-        translator, self.translator_box = make_combo("Bộ dịch cho lần dịch tiếp")
+        super().__init__(
+            StepId.TRANSLATE,
+            "languages",
+            "Bản dịch được tạo theo từng đoạn, giữ nguyên mốc thời gian. Sửa ở trang Duyệt bản dịch.",
+        )
+        translator, self.translator_box = make_combo("Bộ dịch cho lần dịch tiếp", expand=True)
         self.translator_box.currentTextChanged.connect(self.translator_changed)
-        self.content_layout.insertWidget(0, translator)
-        self.note_label = QLabel()
-        self.note_label.setObjectName("Muted")
-        self.note_label.setWordWrap(True)
-        self.content_layout.insertWidget(1, self.note_label)
-        self._build_status()
+        self.content_layout.addWidget(translator)
+        self.note_banner = widgets.info_banner("", kind="warning")
+        self.note_label = self.note_banner.label
+        self.note_banner.hide()
+        self.content_layout.addWidget(self.note_banner)
+        self._build_status(("languages", "check", "circle", ""))
 
     def set_translator(self, label):
         blocker = QSignalBlocker(self.translator_box)
@@ -122,7 +142,7 @@ class TranslatePage(_StatusPage):
     def show_project(self, project: Project | None, notes=()):
         self._show_presence(project)
         self.note_label.setText("\n".join(notes))
-        self.note_label.setVisible(bool(notes))
+        self.note_banner.setVisible(bool(notes))
         if project is None:
             return
         done = sum(part.vietnamese is not None for part in project.segments)

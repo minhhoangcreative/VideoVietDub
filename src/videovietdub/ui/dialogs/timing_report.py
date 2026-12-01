@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QVBoxLayout
 
-from videovietdub.ui import theme
+from videovietdub.ui import theme, widgets
 from videovietdub.ui.models import TimingReportModel
 from videovietdub.ui.pages.base import make_table, text_width
 
@@ -20,41 +20,41 @@ class TimingReportDialog(QDialog):
         self.setModal(False)
         self.model = TimingReportModel(project, results, self)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(theme.px(self, 14), theme.px(self, 12), theme.px(self, 14), theme.px(self, 12))
-        heading = QLabel(f"{self.model.errors} đoạn cần chỉnh · {len(self.model.rows) - self.model.errors} đoạn khớp")
-        heading.setObjectName("Section")
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
+        layout.setContentsMargins(theme.SPACING["xxl"], theme.SPACING["lg"], theme.SPACING["xxl"], theme.SPACING["lg"])
+        layout.setSpacing(theme.SPACING["lg"])
+        heading = f"{self.model.errors} đoạn cần chỉnh · {len(self.model.rows) - self.model.errors} đoạn khớp"
+        layout.addWidget(widgets.card_header("clock", "Kiểm tra độ dài", heading)[0])
+        layout.addWidget(widgets.divider())
         self.table = make_table()
         self.table.setModel(self.model)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        for column, text in enumerate(self.model.HEADERS):
-            self.table.horizontalHeader().resizeSection(column, text_width(self, text, 90))
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        for column, text in enumerate(self.model.HEADERS[:3]):
+            self.table.horizontalHeader().resizeSection(column, text_width(self, text, 110))
         self.table.selectionModel().currentRowChanged.connect(self._describe)
         self.table.doubleClicked.connect(lambda _index: self.jump())
         layout.addWidget(self.table)
-        self.detail_label = QLabel(self.model.INSTRUCTION)
-        self.detail_label.setObjectName("Muted")
-        self.detail_label.setWordWrap(True)
-        self.detail_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.detail_label = widgets.info_banner(self.model.INSTRUCTION)
         layout.addWidget(self.detail_label)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        go = QPushButton("Đến đoạn")
-        go.clicked.connect(self.jump)
-        close = QPushButton("Đóng")
+        close = widgets.button("Đóng")
         close.clicked.connect(self.reject)
-        buttons.addWidget(go)
+        go = widgets.button("Đến đoạn", "arrow-right", kind="primary")
+        go.clicked.connect(self.jump)
         buttons.addWidget(close)
+        buttons.addWidget(go)
         layout.addLayout(buttons)
-        self.resize(theme.px(self, 760), theme.px(self, 480))
+        self.resize(820, 520)
         if self.model.rows:
             self.table.selectRow(0)
         self.table.setFocus()
 
     def _describe(self, index):
         if index.isValid():
-            self.detail_label.setText(self.model.detail(index.row()))
+            row = index.row()
+            widgets.set_banner(
+                self.detail_label, self.model.detail(row), "warning" if self.model.has_problem(row) else "info"
+            )
 
     def jump(self):
         rows = self.table.selectionModel().selectedRows()

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout
 
-from videovietdub.ui.flowlayout import FlowLayout
+from videovietdub.ui import theme, widgets
 from videovietdub.ui.pages.base import StepPage, make_combo
 from videovietdub.ui.state import StepId, UiState
 
 VOICE_HINT = "Bạn có thể đổi bộ tạo giọng và thử lại."
+NO_SELECTION = "Chưa chọn đoạn"
 
 
 class VoicePage(StepPage):
@@ -24,16 +25,20 @@ class VoicePage(StepPage):
     regenerate_requested = Signal()
 
     def __init__(self, parent=None):
-        super().__init__(StepId.VOICE, parent)
-        self.subtitle.setText("Chọn bộ tạo giọng và giọng đọc. VieNeu lọc theo giới tính và vùng miền khi có metadata.")
+        super().__init__(
+            StepId.VOICE,
+            "audio-lines",
+            "Chọn bộ tạo giọng và giọng đọc. VieNeu lọc theo giới tính và vùng miền khi có metadata.",
+        )
         self.voice_ids = ()
 
-        row = QWidget()
-        flow = FlowLayout(row, margin=0, h_spacing=8, v_spacing=8)
-        provider, self.provider_box = make_combo("Bộ tạo giọng")
-        voice, self.voice_box = make_combo("Giọng đọc")
-        gender, self.gender_box = make_combo("Giới tính")
-        region, self.region_box = make_combo("Vùng miền")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(theme.SPACING["lg"])
+        grid.setVerticalSpacing(theme.SPACING["md"])
+        provider, self.provider_box = make_combo("Bộ tạo giọng", expand=True)
+        voice, self.voice_box = make_combo("Giọng đọc", expand=True)
+        gender, self.gender_box = make_combo("Giới tính", expand=True)
+        region, self.region_box = make_combo("Vùng miền", expand=True)
         for combo, signal in (
             (self.provider_box, self.provider_changed),
             (self.voice_box, self.voice_changed),
@@ -41,35 +46,42 @@ class VoicePage(StepPage):
             (self.region_box, self.region_changed),
         ):
             combo.currentTextChanged.connect(signal)
-        for widget, stretch in ((provider, 1), (voice, 2), (gender, 0), (region, 0)):
-            flow.add_widget(widget, stretch)
-        self.load_button = QPushButton("Nạp giọng")
+        for column, widget in enumerate((provider, voice)):
+            grid.addWidget(widget, 0, column)
+            grid.setColumnStretch(column, 1 if column == 0 else 2)
+        for column, widget in enumerate((gender, region)):
+            grid.addWidget(widget, 1, column)
+        self.content_layout.addLayout(grid)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(theme.SPACING["sm"])
+        self.load_button = widgets.button("Nạp giọng", "refresh-cw")
+        self.sample_button = widgets.button("Nghe mẫu", "play")
+        self.timing_button = widgets.button("Kiểm tra độ dài", "clock")
         self.load_button.clicked.connect(self.load_voices_requested)
-        self.sample_button = QPushButton("Nghe mẫu")
         self.sample_button.clicked.connect(self.sample_requested)
-        self.timing_button = QPushButton("Kiểm tra độ dài")
         self.timing_button.clicked.connect(self.timing_requested)
         for button in (self.load_button, self.sample_button, self.timing_button):
-            flow.add_widget(button)
-        self.content_layout.addWidget(row)
+            actions.addWidget(button)
+        actions.addStretch(1)
+        self.content_layout.addLayout(actions)
 
         part_row = QHBoxLayout()
-        self.selected_label = QLabel("Chưa chọn đoạn")
-        self.selected_label.setObjectName("Muted")
-        part_row.addWidget(self.selected_label)
-        part_row.addStretch(1)
-        self.part_voice_button = QPushButton("Nghe đoạn Việt")
-        self.regenerate_button = QPushButton("Tạo lại giọng")
+        part_row.setSpacing(theme.SPACING["sm"])
+        self.selected_label = widgets.muted_label(NO_SELECTION)
+        self.selected_label.setWordWrap(True)
+        part_row.addWidget(self.selected_label, 1)
+        self.part_voice_button = widgets.button("Nghe đoạn Việt", "volume-2")
+        self.regenerate_button = widgets.button("Tạo lại giọng", "rotate-ccw")
         self.part_voice_button.clicked.connect(self.part_voice_requested)
         self.regenerate_button.clicked.connect(self.regenerate_requested)
         part_row.addWidget(self.part_voice_button)
         part_row.addWidget(self.regenerate_button)
         self.content_layout.addLayout(part_row)
 
-        self.hint_label = QLabel(VOICE_HINT)
-        self.hint_label.setObjectName("Muted")
-        self.hint_label.setWordWrap(True)
-        self.content_layout.addWidget(self.hint_label)
+        self.hint_banner = widgets.info_banner(VOICE_HINT)
+        self.hint_label = self.hint_banner.label
+        self.content_layout.addWidget(self.hint_banner)
         self.content_layout.addStretch(1)
 
     def set_providers(self, labels, current):

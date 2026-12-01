@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout
 
 from videovietdub.core import Project
-from videovietdub.ui import theme
+from videovietdub.ui import theme, widgets
 from videovietdub.ui.models import RecentProjectsModel
 from videovietdub.ui.pages.base import make_table
 
@@ -19,19 +19,30 @@ class OpenProjectDialog(QDialog):
         self.setModal(True)
         self.projects = list(projects)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(theme.px(self, 14), theme.px(self, 12), theme.px(self, 14), theme.px(self, 12))
+        layout.setContentsMargins(theme.SPACING["xxl"], theme.SPACING["lg"], theme.SPACING["xxl"], theme.SPACING["lg"])
+        layout.setSpacing(theme.SPACING["lg"])
+        layout.addWidget(
+            widgets.card_header(
+                "folder-open", "Mở dự án", "Chọn một bản nháp đã lưu. Dự án đang mở ở cửa sổ khác sẽ bị từ chối."
+            )[0]
+        )
+        layout.addWidget(widgets.divider())
         self.table = make_table()
         self.table.setModel(RecentProjectsModel(self.projects, self))
+        self.table.horizontalHeader().setStretchLastSection(True)
         self.table.doubleClicked.connect(lambda _index: self.accept())
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.open_button = QPushButton("Mở dự án đã chọn")
+        cancel = widgets.button("Hủy")
+        cancel.clicked.connect(self.reject)
+        self.open_button = widgets.button("Mở dự án đã chọn", "folder-open", kind="primary")
         self.open_button.setDefault(True)
         self.open_button.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
         buttons.addWidget(self.open_button)
         layout.addLayout(buttons)
-        self.resize(theme.px(self, 680), theme.px(self, 400))
+        self.resize(760, 460)
         if self.projects:
             self.table.selectRow(0)
             self.table.setFocus()

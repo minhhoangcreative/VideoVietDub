@@ -160,7 +160,7 @@ def test_analyzed_navigates_to_transcribe_without_segments(studio, tmp_path, mon
     project = project_with(tmp_path, [])
     studio.analyzed((project, "", []))
     assert studio.window.current_page().step_id == StepId.TRANSCRIBE
-    assert studio.transcribe.empty_label.isHidden() and studio.transcribe.retry_button.isEnabled()
+    assert studio.transcribe.empty_box.isHidden() and studio.transcribe.retry_button.isEnabled()
     assert studio.review.editor.isReadOnly() and studio.review.part_label.text() == "Chưa chọn đoạn"
 
 
@@ -483,7 +483,8 @@ def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, q
     settled(qtbot, studio)
     dialog = studio.timing_report
     assert dialog is not None and dialog.isVisible()
-    assert dialog.findChildren(QLabel)[0].text() == "1 đoạn cần chỉnh · 1 đoạn khớp"
+    headings = [label.text() for label in dialog.findChildren(QLabel)]
+    assert "1 đoạn cần chỉnh · 1 đoạn khớp" in headings  # shown as the dialog's card subtitle
     assert dialog.model.segment_index(0) == 1 and dialog.model.detail(0) == "quá dài"
     dialog.jump()
     assert studio.window.current_page().step_id == StepId.REVIEW

@@ -85,7 +85,7 @@ Mỗi cửa sổ giữ một dự án. Bấm **Cửa sổ mới** trên thanh ti
 
 Thanh bên trái liệt kê sáu bước: **Nguồn video, Chép lời, Dịch, Duyệt bản dịch, Tạo giọng, Xuất tệp**. Mỗi bước là một trang; bấm vào bước để chuyển trang, hoặc dùng nút ◀ và ▶ ở cuối trang để đi lùi và tiến. Dưới mỗi tên bước là trạng thái: *Chưa bắt đầu*, *Đang chạy*, *Chờ bạn*, *Hoàn tất* hoặc *Cần xử lý*. Thanh dưới cùng của cửa sổ hiện công việc đang chạy, thanh tiến độ, thời gian đã chạy và nút **Hủy tác vụ**. Tiêu đề cửa sổ và dòng đầu trang cho biết dự án đang mở.
 
-Trang **Duyệt bản dịch** chia đôi ngang: bảng lời thoại bên trái, trình sửa bên phải. Khi thu hẹp cửa sổ xuống dưới khoảng 640 px, bảng chuyển lên trên và trình sửa xuống dưới; dùng thanh cuộn của trang để đến trình sửa. Bảng lời thoại có thanh cuộn ngang để đọc các câu dài. Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%.
+Trang **Duyệt bản dịch** chia đôi ngang: bảng lời thoại bên trái, trình sửa bên phải; câu dài trong bảng được rút gọn bằng dấu ba chấm, nội dung đầy đủ nằm ở trình sửa. Khi thu hẹp cửa sổ (kích thước tối thiểu 1050×680), bảng chuyển lên trên và trình sửa xuống dưới; dùng thanh cuộn của trang để đến trình sửa. Nút ◀ và nút bước kế tiếp ở thanh trạng thái dưới cùng đưa bạn lùi hoặc tiến một bước. Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%.
 
 ## Cài đặt thư mục
 
