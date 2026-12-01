@@ -3,7 +3,7 @@
 from videovietdub.tts.base import LOCAL_VOICE, TTSProvider, Voice, cancellable
 from videovietdub.tts.edge import EdgeTTSProvider
 from videovietdub.tts.piper import PiperTTSProvider
-from videovietdub.tts.vieneu import VieNeuTTSProvider
+from videovietdub.tts.vieneu_provider import VieNeuTTSProvider
 
 PROVIDERS = {
     "edge": EdgeTTSProvider(),

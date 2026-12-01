@@ -10,7 +10,11 @@ from pathlib import Path
 import sys
 import traceback
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Remove the script directory so sibling modules cannot shadow the VieNeu SDK.
+worker_path = Path(__file__).resolve()
+if sys.path and Path(sys.path[0]).resolve() == worker_path.parent:
+    sys.path.pop(0)
+sys.path.insert(0, str(worker_path.parents[2]))
 
 from videovietdub.runtime import use_bundled_vc_runtime  # noqa: E402
 
