@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -38,6 +39,11 @@ def write_path_file(venv, src):
     site_packages = venv / "Lib" / "site-packages"
     site_packages.mkdir(parents=True, exist_ok=True)
     (site_packages / "videovietdub.pth").write_text(f"{src}\n", encoding="utf-8")
+
+
+def lock_hash(lock):
+    """First 12 hex digits of the requirements file's SHA-256, the same value Mo-Long-Tieng-Viet.cmd computes."""
+    return hashlib.sha256(lock.read_bytes()).hexdigest()[:12]
 
 
 def main():
@@ -126,6 +132,9 @@ def main():
         # Mo-Long-Tieng-Viet.cmd recognises this marker and reuses the environment instead of rebuilding it.
         # v3: the environment carries the path file that exposes the videovietdub package (PySide6 UI).
         (venv / ".longtiengviet-deps-v3").touch()
+        # The launcher compares this with the hash of its requirements file and tops up a reused environment
+        # when a dependency was added since (it would otherwise fail inside the app with ModuleNotFoundError).
+        (venv / ".lockhash").write_text(lock_hash(app / "requirements-win-x64.txt"), encoding="utf-8")
         step(f"Môi trường đã sẵn sàng: {python}")
         log.write("OK\n")
     return 0

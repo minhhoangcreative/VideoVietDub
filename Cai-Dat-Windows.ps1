@@ -174,11 +174,21 @@ try {
     $ready = Join-Path $venv '.ready'
     $activate = -not $reuseExisting -and (-not (Test-Path -LiteralPath $ready -PathType Leaf) -or
         -not (Test-Path -LiteralPath $venvPython -PathType Leaf) -or -not (Test-Path -LiteralPath $venvPythonw -PathType Leaf))
-    if ($activate) {
-        Write-Host '[3/4] Dang cai thu vien va FFmpeg. Lan dau co the mat vai phut...'
-        Invoke-Required -Executable $python -Arguments @('-I', '-m', 'venv', $venv)
+    # setup_offline.py stores the requirements hash it installed; a reused environment built for an older
+    # requirements file (a dependency was added since) is topped up, instead of failing inside the app later.
+    $lockMarker = Join-Path $venv '.lockhash'
+    $installed = if (Test-Path -LiteralPath $lockMarker -PathType Leaf) { ([string](Get-Content -LiteralPath $lockMarker -Raw)).Trim() } else { '' }
+    $refresh = $reuseExisting -and $installed -ne $revision
+    if ($activate -or $refresh) {
+        if ($activate) {
+            Write-Host '[3/4] Dang cai thu vien va FFmpeg. Lan dau co the mat vai phut...'
+            Invoke-Required -Executable $python -Arguments @('-I', '-m', 'venv', $venv)
+        } else {
+            Write-Host '[3/4] Dang cap nhat thu vien theo requirements-win-x64.txt moi...'
+        }
         Invoke-Required -Executable $venvPython -Arguments @('-I', '-m', 'pip', '--isolated', 'install',
             '--disable-pip-version-check', '--no-compile', '--only-binary=:all:', '-r', $requirements)
+        [IO.File]::WriteAllText($lockMarker, $revision)
     }
     # The app is a package under src\; a .pth file in the venv puts it on sys.path, so no pip install is needed.
     # Written on every run: an environment reused from an earlier version must see the package too.
@@ -194,7 +204,7 @@ try {
     $env:LONGTIENGVIET_DATA = $dataDir
     $env:PYTHONUTF8 = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'
-    if ($activate -or $CheckOnly -or $UpdateYouTube) {
+    if ($activate -or $refresh -or $CheckOnly -or $UpdateYouTube) {
         Write-Host '[4/4] Dang kiem tra moi truong...'
         Invoke-Required -Executable $venvPython -Arguments @('-I', '-m', 'pip', 'check')
         # No sys.path insert here: the probe proves the .pth file exposes the package exactly as the app will.
