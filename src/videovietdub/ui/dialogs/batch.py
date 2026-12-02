@@ -6,6 +6,7 @@ import logging
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QFileDialog,
     QHeaderView,
     QPlainTextEdit,
@@ -54,6 +55,9 @@ class BatchDialog(WorkspaceDialog):
         self.links.setAccessibleName("Liên kết video YouTube hoặc Bilibili")
         self.links.setMaximumHeight(65)
         layout.addWidget(self.links)
+        self.subtitle_only = QCheckBox("Video thêm mới: chỉ xuất phụ đề Việt")
+        self.subtitle_only.setChecked(not defaults.get("dubbing_enabled", True))
+        layout.addWidget(self.subtitle_only)
         entry_actions = FlowLayout()
         self.add_links = self.add_button(entry_actions, "Thêm link", self.add_links_from_text, "link")
         self.add_files = self.add_button(entry_actions, "Thêm video trên máy…", self.choose_files, "upload")
@@ -131,7 +135,7 @@ class BatchDialog(WorkspaceDialog):
 
     def controls(self):
         job = self.selected()
-        for widget in (self.add_links, self.add_files, self.links):
+        for widget in (self.add_links, self.add_files, self.links, self.subtitle_only):
             widget.setEnabled(not self.running)
         self.start_button.setEnabled(not self.running and any(item.state == "waiting" for item in self.jobs))
         self.pause_button.setEnabled(self.running and not self.paused)
@@ -163,7 +167,8 @@ class BatchDialog(WorkspaceDialog):
         return True
 
     def add_sources(self, values, *, local):
-        jobs, rejected = add_batch_jobs(self.jobs, values, local=local, **self.defaults)
+        defaults = self.defaults | {"dubbing_enabled": not self.subtitle_only.isChecked()}
+        jobs, rejected = add_batch_jobs(self.jobs, values, local=local, **defaults)
         if jobs and self.save_jobs(self.jobs + jobs):
             self.status.setText(f"Đã thêm {len(jobs)} video.")
             self.refresh()

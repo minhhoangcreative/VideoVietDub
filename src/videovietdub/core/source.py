@@ -98,7 +98,17 @@ def prepare_source(project, path, progress=None, *, cancel=None):
         raise PipelineError("Không đọc được thời lượng video.")
 
 
-def create_project(source, is_local, progress, *, workspace=None, project_id=None, initial_voice=None, cancel=None):
+def create_project(
+    source,
+    is_local,
+    progress,
+    *,
+    workspace=None,
+    project_id=None,
+    initial_voice=None,
+    dubbing_enabled=True,
+    cancel=None,
+):
     """Prepare and save a new source. A queue job can supply its persistent project ID."""
     origin = source if is_local else video_url(source)
     if is_local and not Path(origin).is_file():
@@ -111,7 +121,9 @@ def create_project(source, is_local, progress, *, workspace=None, project_id=Non
         raise PipelineError(
             f"Không tạo được dự án. Hãy kiểm tra thư mục làm việc trong Cài đặt.\n{folder.parent}"
         ) from error
-    project = Project(folder, Path(origin).stem if is_local else "Video trực tuyến", origin)
+    project = Project(
+        folder, Path(origin).stem if is_local else "Video trực tuyến", origin, dubbing_enabled=dubbing_enabled
+    )
     if initial_voice is not None:
         project.tts_provider, project.voice = initial_voice
     try:

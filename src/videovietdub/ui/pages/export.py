@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtWidgets import QCheckBox
 
 from videovietdub.core import Project, effective_speed, format_speed
 from videovietdub.core.audio_mix import MIX_LABELS
@@ -19,12 +20,13 @@ class ExportPage(StepPage):
     open_results_requested = Signal()
     mix_requested = Signal()
     video_requested = Signal()
+    subtitle_only_changed = Signal(bool)
 
     def __init__(self, parent=None):
         super().__init__(
             StepId.EXPORT,
             "download",
-            "Xuất video, âm thanh lồng tiếng và SRT đồng bộ.",
+            "Xuất video và phụ đề Việt theo cài đặt của dự án.",
         )
         self.summary = widgets.summary_box()
         self.summary_title = widgets.section_title(NO_PROJECT)
@@ -42,6 +44,9 @@ class ExportPage(StepPage):
         self.quality = widgets.info_banner("")
         self.quality.hide()
 
+        self.subtitle_only = QCheckBox("Chỉ xuất phụ đề Việt, giữ tiếng gốc")
+        self.subtitle_only.toggled.connect(self.subtitle_only_changed)
+        self.content_layout.addWidget(self.subtitle_only)
         row = FlowLayout()
         self.open_button = widgets.button("Mở kết quả", "folder-open")
         self.open_button.clicked.connect(self.open_results_requested)
@@ -74,6 +79,12 @@ class ExportPage(StepPage):
         frame = "gốc" if options.ratio == "original" else options.ratio
         subtitle = "gắn lên hình và SRT" if options.burn_subtitles else "SRT rời"
         self.summary_title.setText(project.title)
+        if not project.dubbing_enabled:
+            subtitle = "gắn lên hình và SRT" if options.burn_subtitles else "bật/tắt trong MP4 và SRT rời"
+            self.summary_detail.setText(
+                f"{done} đoạn phụ đề Việt · {skipped} đoạn bỏ qua\nÂm thanh gốc · Khung: {frame} · Phụ đề: {subtitle}"
+            )
+            return
         self.summary_detail.setText(
             f"{done} đoạn sẽ được đọc · {skipped} đoạn bỏ qua\n"
             f"Bộ tạo giọng: {provider_label} · Giọng: {project.voice} · "
@@ -96,6 +107,11 @@ class ExportPage(StepPage):
 
     def apply_state(self, state: UiState):
         super().apply_state(state)
-        self.export_button.setEnabled(state.dub_ready)
-        self.audio_button.setEnabled(state.project is not None and not state.busy)
+        with QSignalBlocker(self.subtitle_only):
+            self.subtitle_only.setChecked(not state.dubbing_enabled)
+        self.subtitle_only.setEnabled(state.project is not None and not state.busy)
+        self.export_button.setText("Chốt bản dịch và xuất…" if state.dubbing_enabled else "Xuất video và phụ đề Việt…")
+        self.export_button.setEnabled(state.export_ready)
+        self.audio_button.setVisible(state.dubbing_enabled)
+        self.audio_button.setEnabled(state.project is not None and not state.busy and state.dubbing_enabled)
         self.video_button.setEnabled(state.project is not None and not state.busy)

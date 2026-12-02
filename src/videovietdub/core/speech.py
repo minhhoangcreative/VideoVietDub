@@ -36,6 +36,8 @@ def resolve_voice(project, part=None):
 
 
 def uses_online_voice(project, part=None):
+    if not project.dubbing_enabled:
+        return False
     parts = (
         [part] if part is not None else (segment for segment in project.segments if (segment.vietnamese or "").strip())
     )
@@ -66,6 +68,8 @@ def regenerate_segment(project, part):
 
 def speech_clip(project, part):
     """The audio cache request for one segment."""
+    if not project.dubbing_enabled:
+        raise PipelineError("Dự án đang ở chế độ chỉ xuất phụ đề.")
     provider_key, voice = resolve_voice(project, part)
     provider = PROVIDERS.get(provider_key)
     if provider is None or not voice:

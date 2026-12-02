@@ -495,17 +495,26 @@ def test_start_online_video_validates_the_link(studio, monkeypatch):
     assert started == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
 
 
-def test_start_project_runs_the_pipeline(studio, pending_project, monkeypatch, qtbot):
+@pytest.mark.parametrize("subtitle_only", [False, True])
+def test_start_project_runs_the_pipeline(studio, pending_project, monkeypatch, qtbot, subtitle_only):
+    from threading import Event
+
+    proceed = Event()
+    studio.source.subtitle_only.setChecked(subtitle_only)
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
 
-    def create_project(origin, is_local, progress, *, workspace, cancel):
+    def create_project(origin, is_local, progress, *, workspace, initial_voice, dubbing_enabled, cancel):
+        assert dubbing_enabled is (not subtitle_only)
+        pending_project.dubbing_enabled = dubbing_enabled
+        pending_project.tts_provider, pending_project.voice = initial_voice
         pending_project.folder.mkdir(parents=True, exist_ok=True)
         (pending_project.folder / "source.mp4").write_bytes(b"")
         progress(Progress("source", "Đang tải", 0.5))
         return pending_project
 
     def analyze(project, progress, *, rapid, translator, cancel):
+        assert proceed.wait(5)
         progress(Progress("translate", "Đang dịch", 1))
         for part in project.segments:
             part.vietnamese = "Dịch " + part.original
@@ -516,6 +525,7 @@ def test_start_project_runs_the_pipeline(studio, pending_project, monkeypatch, q
     studio.start_project("https://x", False)
     assert studio.runner.busy and not studio.window.new_window_button.isEnabled()
     assert not studio.window.sidebar.items[StepId.SOURCE].isEnabled()
+    proceed.set()
     settled(qtbot, studio)
     assert studio.window.current_page().step_id == StepId.REVIEW
     assert pending_project.tts_provider == "edge" and pending_project.voice == "Hoài Mỹ"
@@ -550,12 +560,15 @@ def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypat
     monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
     from videovietdub.runtime import check_cancel
 
-    def create_project(origin, is_local, progress, *, workspace, cancel):
+    def create_project(origin, is_local, progress, *, workspace, initial_voice, dubbing_enabled, cancel):
+        pending_project.dubbing_enabled = dubbing_enabled
+        pending_project.tts_provider, pending_project.voice = initial_voice
         pending_project.folder.mkdir(parents=True, exist_ok=True)
         (pending_project.folder / "source.mp4").write_bytes(b"")
         return pending_project
 
     def analyze(project, progress, *, rapid, translator, cancel):
+        cancel.wait(5)
         check_cancel(cancel)
         raise AssertionError("must be cancelled before analysing")
 
@@ -696,6 +709,75 @@ def test_check_timing_asks_before_using_edge(studio, ready_project, monkeypatch)
     monkeypatch.setattr(studio_module, "check_voice_timing", lambda *a: pytest.fail("must not run"))
     studio.check_timing()
     assert not studio.runner.busy
+
+
+def test_subtitle_only_mode_never_loads_voices_and_is_saved(studio, ready_project, tmp_path, qtbot, monkeypatch):
+    from dataclasses import replace
+
+    ready_project.tts_provider, ready_project.voice = "v3turbo", ""
+    studio.folders = replace(studio.folders, output=tmp_path / "result")
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("Subtitle-only mode must not load or use local TTS")
+
+    monkeypatch.setattr(studio_module.PROVIDERS["v3turbo"], "voices", forbidden)
+    monkeypatch.setattr(studio_module, "uses_online_voice", forbidden)
+    studio.analyzed((ready_project, "", []))
+    qtbot.wait(30)
+    assert not studio.runner.busy
+    studio.export_page.subtitle_only.click()
+    assert not ready_project.dubbing_enabled
+    assert studio.export_page.export_button.isEnabled()
+    assert studio.export_page.audio_button.isHidden()
+    assert studio.review.voice.settings.isHidden()
+    assert studio.window.sidebar.items[StepId.REVIEW].name_label.text() == "Duyệt bản dịch"
+    studio.load_provider_voices()
+    studio.check_timing()
+    studio.play_voice(sample=True)
+    studio.open_audio_mix()
+    assert not studio.runner.busy and not studio.window.tools.panels
+
+    asked = []
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda _, text, title: asked.append(text) or True)
+
+    def export(project, folder, progress, cancel, **_kwargs):
+        assert not project.dubbing_enabled
+        result = folder / "video có phụ đề"
+        result.mkdir()
+        for name in ("Tieng Viet.mp4", "Tieng Viet.srt"):
+            (result / name).write_bytes(b"test")
+        return result, []
+
+    monkeypatch.setattr(studio_module, "export_project", export)
+    studio.export_page.export_button.click()
+    settled(qtbot, studio)
+    assert len(asked) == 1 and "giữ âm thanh gốc" in asked[0] and "MP3" not in asked[0]
+    assert studio.window.sidebar.items[StepId.REVIEW].state == StepState.DONE
+    assert studio.window.sidebar.items[StepId.EXPORT].state == StepState.DONE
+    saved = Project.load(ready_project.folder / "project.json")
+    assert not saved.dubbing_enabled and Path(saved.last_export).is_dir()
+    studio.analyzed((saved, "", []))
+    assert studio.export_page.subtitle_only.isChecked() and not studio.runner.busy
+
+
+def test_dub_export_loads_uncached_voice_catalog_on_demand(studio, ready_project, qtbot, monkeypatch):
+    from videovietdub.tts.base import Voice
+
+    ready_project.tts_provider, ready_project.voice = "v3turbo", ""
+    loads, asked = [], []
+
+    def voices(report, cancel):
+        loads.append(True)
+        return [Voice("Giọng thử", "Giọng thử", default=True)]
+
+    monkeypatch.setattr(studio_module.PROVIDERS["v3turbo"], "voices", voices)
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda _, text, title: asked.append(text) and True)
+    studio.analyzed((ready_project, "", []))
+    assert not loads and studio.export_page.export_button.isEnabled()
+    studio.export_page.export_button.click()
+    settled(qtbot, studio)
+    assert len(loads) == len(asked) == 1 and "MP3" in asked[0]
+    assert ready_project.voice == "Giọng thử"
 
 
 def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeypatch, qtbot):

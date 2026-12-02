@@ -11,8 +11,11 @@ from videovietdub.runtime.formatting import format_timestamp
 @dataclass(frozen=True)
 class ExportQuality:
     silent_starts: tuple[float, ...] = ()
+    subtitle_only: bool = False
 
     def summary(self):
+        if self.subtitle_only:
+            return "Đã kiểm tra MP4 và phụ đề SRT."
         if not self.silent_starts:
             return "Đã kiểm tra MP3, MP4 và phụ đề SRT."
         shown = ", ".join(format_timestamp(value) for value in self.silent_starts[:6])
@@ -20,13 +23,16 @@ class ExportQuality:
         return f"Nghi ngờ thiếu lời Việt ở {len(self.silent_starts)} đoạn. Mốc {shown}{extra}. Xem Nhật ký."
 
 
-def _check_media(path, expected, *, video, canvas=None):
+def _check_media(path, expected, *, video, canvas=None, audio_count=None, embedded=False):
     import av
 
     try:
         with av.open(str(path)) as media:
-            if not media.streams.audio or (video and not media.streams.video):
+            tracks = len(media.streams.audio)
+            if (tracks == 0 if audio_count is None else tracks != audio_count) or (video and not media.streams.video):
                 raise PipelineError(f"{path.name} thiếu luồng hình hoặc tiếng cần thiết.")
+            if embedded and not media.streams.subtitles:
+                raise PipelineError(f"{path.name} thiếu phụ đề Việt có thể bật/tắt.")
             duration = (media.duration or 0) / av.time_base
             video_stream = media.streams.video[0] if video else None
             if canvas is not None and (video_stream.width, video_stream.height) != (canvas.width, canvas.height):
@@ -127,3 +133,20 @@ def check_export(folder: Path, duration, video_offset, cancel=None, *, dry_audio
         dry_silence = _silent_dry_track(*dry_audio, cues, video_offset, cancel)
         return ExportQuality(tuple(sorted(set(mixed_silence) | set(dry_silence))))
     return ExportQuality(mixed_silence)
+
+
+def check_subtitle_export(folder, source, duration, cancel, *, canvas, embedded):
+    import av
+
+    check_cancel(cancel)
+    try:
+        with av.open(str(source)) as media:
+            expected = media.duration / av.time_base if media.duration else duration
+            audio_count = len(media.streams.audio)
+    except (OSError, av.FFmpegError) as error:
+        raise PipelineError("Không đọc được video gốc để kiểm tra bản xuất.") from error
+    video_duration = _check_media(
+        folder / "Tieng Viet.mp4", expected, video=True, canvas=canvas, audio_count=audio_count, embedded=embedded
+    )
+    read_srt(folder / DUBBED_SRT, video_duration)
+    return ExportQuality(subtitle_only=True)

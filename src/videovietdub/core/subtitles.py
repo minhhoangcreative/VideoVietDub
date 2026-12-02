@@ -1,6 +1,6 @@
 """Read and write Vietnamese SRT for draft edits and the rendered voice timeline."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import re
 from uuid import uuid4
@@ -86,15 +86,27 @@ def write_srt(path, cues):
         temp.unlink(missing_ok=True)
 
 
-def draft_cues(project):
+def draft_cues(project, *, offset=0, trim_overlaps=False):
     cues = [
-        Cue(index + 1, round(part.start * 1000), round(part.end * 1000), part.vietnamese)
+        Cue(index + 1, round((part.start + offset) * 1000), round((part.end + offset) * 1000), part.vietnamese)
         for index, part in enumerate(project.segments)
         if (part.vietnamese or "").strip()
     ]
     if not cues:
         raise PipelineError("Dự án chưa có lời Việt để xuất SRT.")
-    validate_cues(cues, project.duration)
+    if trim_overlaps:
+        merged = []
+        for cue in sorted(cues, key=lambda item: item.start_ms):
+            if merged and (previous := merged[-1]).end_ms > cue.start_ms:
+                if previous.start_ms == cue.start_ms:
+                    merged[-1] = replace(
+                        previous, end_ms=max(previous.end_ms, cue.end_ms), text=f"{previous.text}\n{cue.text}"
+                    )
+                    continue
+                merged[-1] = replace(previous, end_ms=cue.start_ms)
+            merged.append(cue)
+        cues = merged
+    validate_cues(cues, project.duration + offset)
     return cues
 
 

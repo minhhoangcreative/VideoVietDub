@@ -29,6 +29,7 @@ class BatchJob:
     step: str = "source"
     title: str = ""
     detail: str = ""
+    dubbing_enabled: bool = True
 
     @property
     def project_file(self):
@@ -93,7 +94,7 @@ class BatchStore:
             temp.unlink(missing_ok=True)
 
 
-def add_batch_jobs(jobs, sources, *, local, workspace, rapid, translator, provider, voice):
+def add_batch_jobs(jobs, sources, *, local, workspace, rapid, translator, provider, voice, dubbing_enabled=True):
     existing = {(item.local, item.source) for item in jobs if item.state in {*ACTIVE_STATES, "waiting"}}
     added, invalid = [], []
     for source in sources:
@@ -106,7 +107,19 @@ def add_batch_jobs(jobs, sources, *, local, workspace, rapid, translator, provid
             invalid.append(value)
             continue
         if (local, value) not in existing:
-            added.append(BatchJob(uuid4().hex, value, local, str(workspace), rapid, translator, provider, voice))
+            added.append(
+                BatchJob(
+                    uuid4().hex,
+                    value,
+                    local,
+                    str(workspace),
+                    rapid,
+                    translator,
+                    provider,
+                    voice,
+                    dubbing_enabled=dubbing_enabled,
+                )
+            )
             existing.add((local, value))
     return added, invalid
 
@@ -128,6 +141,7 @@ def run_batch_job(job, progress, cancel):
                 workspace=Path(job.workspace),
                 project_id=job.id,
                 initial_voice=(job.provider, job.voice),
+                dubbing_enabled=job.dubbing_enabled,
                 cancel=cancel,
             )
         check_cancel(cancel)

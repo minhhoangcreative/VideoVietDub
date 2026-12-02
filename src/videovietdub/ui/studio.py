@@ -68,7 +68,7 @@ from videovietdub.ui.pages.transcribe import TranscribePage, TranslatePage, lang
 from videovietdub.ui.pages.voice import VOICE_HINT
 from videovietdub.ui.project_session import ProjectSession
 from videovietdub.ui.projectheader import metadata_html
-from videovietdub.ui.state import StepId, UiState, merge_states, project_step_states, stage_states
+from videovietdub.ui.state import StepId, UiState, merge_states, output_is_valid, project_step_states, stage_states
 from videovietdub.ui.tasks import TaskRunner
 
 LOG = logging.getLogger(__name__)
@@ -183,6 +183,7 @@ class Studio(QObject):
         voice.part_voice_requested.connect(self.play_voice)
         voice.regenerate_requested.connect(lambda: self.play_voice(regenerate=True))
         self.export_page.export_requested.connect(self.export)
+        self.export_page.subtitle_only_changed.connect(self.set_subtitle_only)
         self.export_page.open_results_requested.connect(self.open_results)
         self.export_page.mix_requested.connect(self.open_audio_mix)
         self.export_page.video_requested.connect(self.open_video_output)
@@ -214,14 +215,16 @@ class Studio(QObject):
         busy = self.runner.busy
         project = self.session.project
         part = self.session.segment(self.selected)
-        selected_ready = self.segment_voice_ready(project, part) if part is not None else None
+        selected_ready = (
+            self.segment_voice_ready(project, part) if part is not None and project.dubbing_enabled else None
+        )
         all_ready = (
             all(
                 self.segment_voice_ready(project, segment)
                 for segment in project.segments
                 if (segment.vietnamese or "").strip()
             )
-            if project is not None
+            if project is not None and project.dubbing_enabled
             else None
         )
         self.state = UiState(
@@ -255,7 +258,7 @@ class Studio(QObject):
         details = []
         if part is not None:
             speaker = project.speakers.get(part.speaker_id)
-            if project.speakers or part.voice:
+            if project.dubbing_enabled and (project.speakers or part.voice):
                 title = self.voice_title(*resolve_voice(project, part))
                 details.append(f"{speaker.name if speaker else 'Chưa gán người nói'} · {title}")
             missing = missing_terms(project.glossary, part.original, part.vietnamese)
@@ -288,7 +291,11 @@ class Studio(QObject):
         )
 
     def refresh_steps(self):
-        self.window.sidebar.set_states(merge_states(stage_states(self.stage, self.stage_state), self.data_states()))
+        project = self.session.project
+        self.window.sidebar.set_states(
+            merge_states(stage_states(self.stage, self.stage_state), self.data_states()),
+            dubbing_enabled=project is None or project.dubbing_enabled,
+        )
 
     def show_progress(self, update, state="running"):
         if update.stage != "preview" and (update.stage, state) != (self.stage, self.stage_state):
@@ -318,17 +325,8 @@ class Studio(QObject):
         else:
             self.show_part()
         self.review.set_save_status("Đã lưu trên máy")
-        if key in self.voice_catalog:
+        if project.dubbing_enabled and key in self.voice_catalog:
             self.change_voice(self.voice, save_preference=False)
-        else:
-            QTimer.singleShot(
-                0,
-                lambda: (
-                    self.load_provider_voices(save_preference=False)
-                    if self.session.project is project and self.provider_key == key
-                    else None
-                ),
-            )
         self.refresh_steps()
         self.controls()
 
@@ -483,7 +481,7 @@ class Studio(QObject):
         project = self.session.project
         row = self.selected
         part = self.session.segment(row)
-        if part is None or self.runner.busy:
+        if part is None or not project.dubbing_enabled or self.runner.busy:
             return
         self.store_edit()
         dialog = SpeakerDialog(project, part, self.voice_catalog, self.window)
@@ -529,7 +527,7 @@ class Studio(QObject):
         from videovietdub.core.speaker_detection import suggest_speakers
 
         project = self.session.project
-        if project is None or not project.segments or self.runner.busy:
+        if project is None or not project.dubbing_enabled or not project.segments or self.runner.busy:
             return
         if not self.allow_audio_model(SPEAKER_ASSET, "Gợi ý nhóm người nói", self.window):
             return
@@ -665,11 +663,17 @@ class Studio(QObject):
             self.show_review()
 
     def show_review(self):
+        project = self.session.project
+        hint = (
+            "Sửa tiếng Việt theo từng đoạn rồi bấm Chốt bản dịch và xuất."
+            if project is None or project.dubbing_enabled
+            else "Duyệt lời Việt rồi mở Xuất tệp để giữ âm thanh gốc và xuất phụ đề."
+        )
         self.show_progress(
             Progress(
                 "review",
                 "Bản nháp sẵn sàng để duyệt",
-                detail="Sửa tiếng Việt theo từng đoạn rồi bấm Chốt bản dịch và xuất.",
+                detail=hint,
             ),
             "waiting",
         )
@@ -704,6 +708,8 @@ class Studio(QObject):
         self.controls()
 
     def change_provider(self, label):
+        if not self.state.dubbing_enabled:
+            return
         key = PROVIDER_KEYS[label]
         preferred, voice = load_voice_setting()
         self.select_provider(key, voice if preferred == key else "")
@@ -712,9 +718,9 @@ class Studio(QObject):
         else:
             self.load_provider_voices()
 
-    def load_provider_voices(self, *, save_preference=True):
+    def load_provider_voices(self, *, save_preference=True, after=None):
         key = self.provider_key
-        if self.runner.busy or key in self.voice_catalog:
+        if self.runner.busy or not self.state.dubbing_enabled or key in self.voice_catalog:
             return
 
         def task(progress, cancel):
@@ -725,6 +731,8 @@ class Studio(QObject):
             self.refresh_voices()
             self.change_voice(self.voice, save_preference=save_preference)
             self.show_progress(Progress("preview", f"Đã nạp {len(voices)} giọng đọc"), "idle")
+            if after is not None and self.state.dub_ready:
+                after()
 
         self.run_task(task, ready, "preview", cancellable=True, hint=VOICE_HINT)
 
@@ -735,13 +743,13 @@ class Studio(QObject):
         self.change_voice(self.voice)
 
     def change_voice(self, voice, *, save_preference=True):
-        if not voice:
+        project = self.session.project
+        if not voice or (project is not None and not project.dubbing_enabled):
             return
         key = self.provider_key
         self.voice = voice
         if save_preference:
             save_voice_setting(key, voice)
-        project = self.session.project
         if project is not None and (key, voice) != (project.provider_key, project.voice):
             project.tts_provider = key
             project.voice = voice
@@ -914,14 +922,21 @@ class Studio(QObject):
             return
         workspace = self.folders.workspace
         key, voice = self.provider_key, self.voice
+        dubbing_enabled = not self.source.subtitle_only.isChecked()
         self.interrupted_project = None
 
         def task(progress, cancel):
             from videovietdub.runtime import check_cancel
 
-            project = create_project(origin, is_local, progress, workspace=workspace, cancel=cancel)
-            project.tts_provider, project.voice = key, voice
-            project.save()
+            project = create_project(
+                origin,
+                is_local,
+                progress,
+                workspace=workspace,
+                cancel=cancel,
+                initial_voice=(key, voice),
+                dubbing_enabled=dubbing_enabled,
+            )
             # From here a cancel keeps the downloaded video: the saved project can resume later.
             self.interrupted_project = project
             check_cancel(cancel)
@@ -960,10 +975,7 @@ class Studio(QObject):
         else:
             self.show_review()
             self.show_page(StepId.REVIEW)
-        if project.last_export and (Path(project.last_export) / "Tieng Viet.mp4").is_file():
-            self.export_dir = Path(project.last_export)
-            self.export_page.show_output(self.export_dir)
-            self.refresh_steps()
+        self.restore_output(project)
         if notes:
             prompts.warning(self.window, "\n\n".join(notes))
 
@@ -1057,6 +1069,7 @@ class Studio(QObject):
                 translator=self.translator,
                 provider=self.provider_key,
                 voice=self.voice,
+                dubbing_enabled=not self.source.subtitle_only.isChecked(),
             )
             dialog = BatchDialog(store, jobs, defaults, self.choose_download_translator, self.window)
             self.window.tools.push(dialog)
@@ -1223,7 +1236,7 @@ class Studio(QObject):
         from videovietdub.core.separation import separate_background, separated_background
 
         project = self.session.project
-        if project is None or self.runner.busy:
+        if project is None or not project.dubbing_enabled or self.runner.busy:
             return
         self.store_edit()
         candidates = [self.selected] if self.selected is not None else []
@@ -1351,7 +1364,7 @@ class Studio(QObject):
         from videovietdub.core import preview_voice, regenerate_segment
         from videovietdub.core.timeline import preview_segment
 
-        if self.runner.busy:
+        if self.runner.busy or not self.state.dubbing_enabled:
             return
         self.store_edit()
         index = self.selected
@@ -1417,7 +1430,7 @@ class Studio(QObject):
 
     def check_timing(self):
         project = self.session.project
-        if project is None or self.runner.busy:
+        if project is None or not project.dubbing_enabled or self.runner.busy:
             return
         if uses_online_voice(project) and not prompts.ask_ok_cancel(
             self.window,
@@ -1458,7 +1471,7 @@ class Studio(QObject):
         self.window.tools.push(dialog)
 
     def suggest_shorter_line(self, timing):
-        if self.runner.busy:
+        if self.runner.busy or not self.state.dubbing_enabled:
             return
         self.store_edit()
         project = self.session.project
@@ -1561,32 +1574,69 @@ class Studio(QObject):
 
     # --- export ------------------------------------------------------------------------------------------
 
+    def restore_output(self, project):
+        if output_is_valid(project.last_export or None, dubbing_enabled=project.dubbing_enabled):
+            self.export_dir = Path(project.last_export)
+            self.export_page.show_output(self.export_dir)
+            self.refresh_steps()
+
+    def set_subtitle_only(self, enabled):
+        project = self.session.project
+        if project is None or self.runner.busy or project.dubbing_enabled == (not enabled):
+            return
+        self.store_edit()
+        project.dubbing_enabled = not enabled
+        self.close_timing_report()
+        self.segment_timings.clear()
+        self.clips_ready = False
+        self.review_confirmed = False
+        self.export_dir = None
+        self.export_page.clear_output()
+        if enabled:
+            audio_preview.stop()
+        elif self.provider_key in self.voice_catalog:
+            self.change_voice(self.voice, save_preference=False)
+        self.session.request_save()
+        self.refresh_part_speed()
+        self.refresh_summaries()
+        self.show_review()
+        self.restore_output(project)
+        self.refresh_steps()
+        self.controls()
+
     def export(self):
         self.store_edit()
         project = self.session.project
         if project is None or self.runner.busy:
             return
+        if not self.state.export_ready:
+            return
+        dubbing = project.dubbing_enabled
+        if dubbing and not self.state.dub_ready:
+            self.load_provider_voices(save_preference=False, after=self.export)
+            return
         folder = self.folders.output
-        details = (
-            "Văn bản sẽ được gửi tới dịch vụ giọng đọc Microsoft Edge."
-            if uses_online_voice(project)
-            else "Giọng được tạo trên máy. Lần đầu có thể cần tải mô hình."
-        )
-        soundtrack = {
-            "voice": "Bản xuất sẽ dùng lời Việt.",
-            "original": "Bản xuất sẽ trộn lời Việt với âm thanh gốc, gồm cả lời thoại gốc.",
-        }.get(project.audio_mix.mode, "Bản xuất sẽ trộn lời Việt với nền đã chọn.")
         image = (
             "Video sẽ được mã hóa lại theo tùy chọn khung hình và phụ đề."
             if project.video_output.reencode
             else "Luồng hình gốc sẽ được sao chép."
         )
-        if not prompts.ask_ok_cancel(
-            self.window,
-            "Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4, SRT và báo cáo kiểm tra?\n\n"
-            f"{details} {soundtrack}\n{image}\n\nLưu vào\n{folder}",
-            title="Chốt bản dịch",
-        ):
+        if dubbing:
+            details = (
+                "Văn bản sẽ được gửi tới dịch vụ giọng đọc Microsoft Edge."
+                if uses_online_voice(project)
+                else "Giọng được tạo trên máy. Lần đầu có thể cần tải mô hình."
+            )
+            soundtrack = {
+                "voice": "Bản xuất sẽ dùng lời Việt.",
+                "original": "Bản xuất sẽ trộn lời Việt với âm thanh gốc, gồm cả lời thoại gốc.",
+            }.get(project.audio_mix.mode, "Bản xuất sẽ trộn lời Việt với nền đã chọn.")
+            message = (
+                f"Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4, SRT và báo cáo kiểm tra?\n\n{details} {soundtrack}"
+            )
+        else:
+            message = "Xuất MP4 và SRT tiếng Việt? Bản xuất sẽ giữ âm thanh gốc."
+        if not prompts.ask_ok_cancel(self.window, f"{message}\n{image}\n\nLưu vào\n{folder}", title="Chốt bản dịch"):
             return
         # Confirming the translation for export is what marks the review step as complete.
         self.review_confirmed = True
@@ -1612,10 +1662,11 @@ class Studio(QObject):
             project.last_export = str(self.export_dir)
             self.session.save_now()
             self.set_segment_timings(timings)
-            self.clips_ready = True
+            self.clips_ready = dubbing
             self.refresh_steps()
+            label = "Đã xuất MP3, MP4, SRT và báo cáo" if dubbing else "Đã xuất MP4 giữ tiếng gốc và phụ đề SRT"
             self.show_progress(
-                Progress("export", "Đã xuất MP3, MP4, SRT và báo cáo", 1, "Các tệp nằm trong thư mục kết quả."),
+                Progress("export", label, 1, "Các tệp nằm trong thư mục kết quả."),
                 "done",
             )
             self.export_page.show_output(self.export_dir, quality[0] if quality else None)
@@ -1628,4 +1679,6 @@ class Studio(QObject):
                     "Đã xuất",
                 )
 
-        self.run_task(task, done, "voice", cancellable=True, hint=VOICE_HINT)
+        self.run_task(
+            task, done, "voice" if dubbing else "export", cancellable=True, hint=VOICE_HINT if dubbing else None
+        )

@@ -137,6 +137,8 @@ def render_voice(project, timeline, progress, cancel=None, *, on_timing=None):
 
 
 def validate_voice_project(project):
+    if not project.dubbing_enabled:
+        raise PipelineError("Dự án đang ở chế độ chỉ xuất phụ đề.")
     if any(part.vietnamese is None for part in project.segments):
         raise PipelineError("Vẫn còn đoạn chưa có bản dịch. Hãy nhập tiếng Việt hoặc bỏ qua đoạn đó.")
     if not any(part.vietnamese.strip() for part in project.segments):

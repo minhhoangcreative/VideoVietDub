@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QSizePo
 from videovietdub.core import Progress
 from videovietdub.ui import icons, theme, widgets
 from videovietdub.ui.projectheader import ElideLabel
-from videovietdub.ui.state import NAV_ORDER, STAGE_LABELS, UiState
+from videovietdub.ui.state import NAV_ORDER, STAGE_LABELS, StepId, UiState
 
 STATE_ICONS = {
     "idle": ("circle-check", theme.SUCCESS),
@@ -85,9 +85,6 @@ class StatusBar(QFrame):
         index = NAV_ORDER.index(page.step_id)
         self.prev_button.setVisible(not self._tool_open and index > 0)
         self.next_button.setVisible(not self._tool_open and index + 1 < len(NAV_ORDER))
-        if index + 1 < len(NAV_ORDER):
-            self.next_button.setText(STAGE_LABELS[NAV_ORDER[index + 1]])
-            self.next_button.setToolTip(f"Đến {STAGE_LABELS[NAV_ORDER[index + 1]]}")
         self.apply_state(self._state)
 
     def set_tool_open(self, opened):
@@ -132,6 +129,13 @@ class StatusBar(QFrame):
 
     def apply_state(self, state: UiState):
         self._state = state
+        if self._page is not None:
+            index = NAV_ORDER.index(self._page.step_id) + 1
+            if index < len(NAV_ORDER):
+                step = NAV_ORDER[index]
+                label = "Duyệt bản dịch" if step == StepId.REVIEW and not state.dubbing_enabled else STAGE_LABELS[step]
+                self.next_button.setText(label)
+                self.next_button.setToolTip(f"Đến {label}")
         self.cancel_button.setVisible(state.cancel_available)
         # Same rule as the sidebar: pages can be browsed freely, only a running task blocks navigation.
         self.prev_button.setEnabled(not state.busy)

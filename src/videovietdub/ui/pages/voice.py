@@ -33,12 +33,13 @@ class VoiceControls(QWidget):
         layout.setSpacing(theme.SPACING["sm"])
 
         actions = FlowLayout()
-        actions.addWidget(widgets.section_title(title))
-        settings = widgets.button("Chọn giọng", "audio-lines", kind="compact")
-        settings.setCheckable(True)
+        self.heading = widgets.section_title(title)
+        actions.addWidget(self.heading)
+        self.settings = widgets.button("Chọn giọng", "audio-lines", kind="compact")
+        self.settings.setCheckable(True)
         self.timing_button = widgets.button("Kiểm tra độ dài", "clock", kind="compact")
         self.timing_button.clicked.connect(self.timing_requested)
-        actions.addWidget(settings)
+        actions.addWidget(self.settings)
         actions.addWidget(self.timing_button)
         self.glossary_button = widgets.button("Thuật ngữ", "file-text", kind="compact")
         self.glossary_button.clicked.connect(self.glossary_requested)
@@ -47,7 +48,8 @@ class VoiceControls(QWidget):
 
         options = QWidget()
         fields = FlowLayout(options)
-        settings.toggled.connect(options.setVisible)
+        self.settings.toggled.connect(options.setVisible)
+        self.settings.toggled.connect(lambda opened: self.load_voices_requested.emit() if opened else None)
         options.hide()
         layout.addWidget(options)
         provider, self.provider_box = make_combo("Bộ tạo giọng", expand=True)
@@ -96,11 +98,21 @@ class VoiceControls(QWidget):
         del blocker
 
     def apply_state(self, state: UiState):
+        dubbing = state.dubbing_enabled
+        self.heading.setText("Duyệt và tạo giọng" if dubbing else "Duyệt bản dịch")
+        self.settings.setVisible(dubbing)
+        self.settings.setEnabled(not state.busy)
+        self.timing_button.setVisible(dubbing)
+        self.part_voice_button.setVisible(dubbing)
+        self.regenerate_button.setVisible(dubbing)
+        if not dubbing and self.settings.isChecked():
+            self.settings.setChecked(False)
         for combo in (self.provider_box, self.voice_box, self.gender_box, self.region_box):
-            combo.setEnabled(combo.count() > 0 and not state.busy)
-        self.load_button.setEnabled(not state.provider_loaded and not state.busy)
-        self.sample_button.setEnabled(state.voice_ready and not state.busy)
-        self.part_voice_button.setEnabled(state.part_voice_ready and state.part_ready and not state.busy)
-        self.regenerate_button.setEnabled(state.part_voice_ready and state.part_ready and not state.busy)
+            combo.setEnabled(dubbing and combo.count() > 0 and not state.busy)
+        self.load_button.setEnabled(dubbing and not state.provider_loaded and not state.busy)
+        self.sample_button.setEnabled(dubbing and state.voice_ready and not state.busy)
+        can_preview = dubbing and state.part_voice_ready and state.part_ready and not state.busy
+        self.part_voice_button.setEnabled(can_preview)
+        self.regenerate_button.setEnabled(can_preview)
         self.timing_button.setEnabled(state.dub_ready)
         self.glossary_button.setEnabled(state.project is not None and not state.busy)

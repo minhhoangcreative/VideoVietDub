@@ -165,6 +165,58 @@ def test_check_voice_timing_and_preview(video_project, fake_whisper, fake_m2m100
     assert preview.is_file() and preview.name == "preview-vi.wav"
 
 
+@pytest.mark.parametrize("burn", [False, True])
+def test_subtitle_only_export_copies_audio_without_tts(video_project, tmp_path, monkeypatch, burn):
+    import av
+
+    from videovietdub.core import Segment
+    from videovietdub.core import export as export_module
+    from videovietdub.core.models import AudioMix, VideoOutput
+    from videovietdub.core.subtitles import read_srt
+
+    project = video_project
+    project.dubbing_enabled = False
+    project.tts_provider, project.voice = "missing-tts", ""
+    project.audio_mix = AudioMix(mode="separate")
+    project.video_output = VideoOutput(burn_subtitles=burn)
+    project.segments = [
+        Segment(0.125, 1.4, "a", "Đoạn đã sửa."),
+        Segment(1.2, 2.75, "b", "Đây là phụ đề Việt."),
+    ]
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("Subtitle-only export called a dubbing or audio-mixing function")
+
+    monkeypatch.setattr(export_module, "render_voice", forbidden)
+    monkeypatch.setattr(export_module, "mix_audio", forbidden)
+    monkeypatch.setattr(export_module, "validate_voice_project", forbidden)
+    progress, quality = [], []
+    folder, fast = export_project(project, tmp_path, progress.append, on_quality=quality.append)
+    video = folder / "Tieng Viet.mp4"
+
+    def packets(path, **stream):
+        with av.open(str(path)) as media:
+            return [bytes(packet) for packet in media.demux(**stream) if packet.size]
+
+    assert not fast and not (folder / "Tieng Viet.mp3").exists()
+    assert quality[0].subtitle_only and not quality[0].silent_starts
+    assert {item.stage for item in progress} == {"export"}
+    assert packets(video, audio=0) == packets(project.video, audio=0)
+    with av.open(str(video)) as media:
+        assert len(media.streams.subtitles) == (0 if burn else 1)
+        if not burn:
+            assert media.streams.subtitles[0].metadata["language"] == "vie"
+            times = [float(packet.pts * packet.time_base) for packet in media.demux(subtitles=0) if packet.size > 2]
+            assert times == pytest.approx([0.125, 1.2])
+    if not burn:
+        assert packets(video, video=0) == packets(project.video, video=0)
+    cues = read_srt(folder / "Tieng Viet.srt", project.duration)
+    assert [(cue.start_ms, cue.end_ms, cue.text) for cue in cues] == [
+        (125, 1200, "Đoạn đã sửa."),
+        (1200, 2750, "Đây là phụ đề Việt."),
+    ]
+
+
 def test_preview_and_export_share_automatic_segment_speed(video_project, fake_provider, tmp_path):
     from videovietdub.core import Segment
 

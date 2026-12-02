@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QFrame, QLabel, QVBoxLayout
 
 from videovietdub.core import Project
 from videovietdub.runtime import format_timestamp
@@ -60,6 +60,9 @@ class SourcePage(StepPage):
         options.add_widget(mode, stretch=1)
         options.add_widget(translator, stretch=1)
         self.content_layout.addLayout(options)
+        self.subtitle_only = QCheckBox("Video mới: chỉ xuất phụ đề Việt")
+        self.subtitle_only.setToolTip("Giữ âm thanh gốc và bỏ qua tạo giọng.")
+        self.content_layout.addWidget(self.subtitle_only)
 
         self.hint_banner = widgets.info_banner("")
         self.hint_label = self.hint_banner.label
@@ -128,4 +131,5 @@ class SourcePage(StepPage):
         super().apply_state(state)
         for widget in (self.link_entry, self.start_button, self.local_button, self.mode_box, self.translator_box):
             widget.setEnabled(not state.busy)
+        self.subtitle_only.setEnabled(not state.busy)
         self.start_button.setDefault(True)

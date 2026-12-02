@@ -34,7 +34,9 @@ def navigation_step(step):
     return StepId.REVIEW if step == StepId.VOICE else step
 
 
-def review_badge(review, voice):
+def review_badge(review, voice, *, dubbing_enabled=True):
+    if not dubbing_enabled:
+        return review
     for state in (StepState.ERROR, StepState.RUNNING, StepState.WAITING):
         if state in (review, voice):
             return state
@@ -90,6 +92,10 @@ class UiState:
     all_voices_ready: bool | None = None
 
     @property
+    def dubbing_enabled(self):
+        return self.project is None or self.project.dubbing_enabled
+
+    @property
     def parts(self):
         return self.project.segments if self.project else []
 
@@ -114,26 +120,39 @@ class UiState:
     @property
     def dub_ready(self):
         return (
-            self.project is not None
-            and not self.pending
+            self.subtitles_ready
+            and self.dubbing_enabled
             and (self.voice_ready if self.all_voices_ready is None else self.all_voices_ready)
-            and any(part.vietnamese.strip() for part in self.parts)
-            and not self.busy
         )
+
+    @property
+    def subtitles_ready(self):
+        return not self.pending and not self.busy and any(part.vietnamese.strip() for part in self.parts)
+
+    @property
+    def export_ready(self):
+        return self.subtitles_ready and (not self.dubbing_enabled or self.dub_ready or not self.provider_loaded)
 
     @property
     def retry_ready(self):
         return self.project is not None and self.pending and not self.busy
 
 
-OUTPUT_FILES = ("Tieng Viet.mp3", "Tieng Viet.mp4", "Tieng Viet.srt")
-
-
-def output_is_valid(folder):
-    """An export folder counts as done only when the media and SRT exist and are non-empty."""
+def output_is_valid(folder, *, dubbing_enabled=True):
+    """An export only counts as done if it matches the current project mode."""
     if folder is None:
         return False
-    return all((Path(folder) / name).is_file() and (Path(folder) / name).stat().st_size > 0 for name in OUTPUT_FILES)
+    folder = Path(folder)
+    mp3 = folder / "Tieng Viet.mp3"
+    try:
+        if (mp3.is_file() and mp3.stat().st_size > 0) != dubbing_enabled:
+            return False
+        return all(
+            (folder / name).is_file() and (folder / name).stat().st_size > 0
+            for name in ("Tieng Viet.mp4", "Tieng Viet.srt")
+        )
+    except OSError:
+        return False
 
 
 def project_step_states(project, *, clips_ready=False, export_dir=None, review_confirmed=False):
@@ -144,7 +163,7 @@ def project_step_states(project, *, clips_ready=False, export_dir=None, review_c
     - Duyệt bản dịch: the user confirmed the translation for export ("chốt bản dịch"); translations merely
       existing, or passing the timing check, do not count.
     - Tạo giọng: every clip for the current provider/voice/text has been generated.
-    - Xuất tệp: the export folder holds a non-empty MP3, MP4 and SRT.
+    - Xuất tệp: the folder holds the files required for the project's export mode.
     """
     states = {}
     if project is None or not project.segments:
@@ -156,7 +175,7 @@ def project_step_states(project, *, clips_ready=False, export_dir=None, review_c
         states[StepId.REVIEW] = StepState.DONE
     if clips_ready:
         states[StepId.VOICE] = StepState.DONE
-    if output_is_valid(export_dir):
+    if output_is_valid(export_dir, dubbing_enabled=project.dubbing_enabled):
         states[StepId.EXPORT] = StepState.DONE
     return states
 

@@ -108,6 +108,7 @@ class Project:
     video_output: VideoOutput = field(default_factory=VideoOutput)
     last_export: str = ""
     source_quality: str = ""
+    dubbing_enabled: bool = True
 
     @property
     def provider_key(self):

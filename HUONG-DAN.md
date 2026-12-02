@@ -102,6 +102,12 @@ Trang **Duyệt và tạo giọng** chia đôi ngang: bảng lời thoại bên 
 
 Các công cụ như **Kiểm tra độ dài**, **Thuật ngữ**, **Hàng đợi**, **Cài đặt** và **Nhật ký** mở trong cửa sổ chính. **Quay lại** đưa bạn về màn trước. Lỗi, lưu ý và các bước cần xác nhận xuất hiện dưới thanh trên.
 
+## Giữ tiếng gốc và chỉ xuất phụ đề Việt
+
+- Trước khi tải hoặc chọn một video mới, bật **Video mới: chỉ xuất phụ đề Việt** ở màn **Nguồn video**. Với dự án đã mở, dùng **Chỉ xuất phụ đề Việt, giữ tiếng gốc** ở màn **Xuất tệp**. Trong hàng đợi, tùy chọn áp dụng cho các mục thêm mới.
+- Duyệt bản dịch rồi bấm **Xuất video và phụ đề Việt…**. App tạo MP4 giữ nguyên luồng âm thanh gốc và tệp SRT dùng mốc bản dịch. Theo mặc định, phụ đề Việt cũng có sẵn trong MP4 để bật/tắt khi phát. Nếu cần chữ luôn hiện, bật **Gắn phụ đề Việt lên hình** trong **Khung hình và phụ đề**.
+- Chế độ này bỏ qua nạp và chạy bộ tạo giọng, trộn âm thanh và xuất MP3. Chép lời và dịch vẫn chạy như bình thường.
+
 ## Chỉnh mốc, SRT và kiểm tra đầu ra
 
 - Từ **Duyệt và tạo giọng**, chọn một hàng rồi dùng **Chỉnh đoạn** để gõ mốc như `04:48.7`, tách thành hai đoạn hoặc gộp với đoạn sau. Xem lại lời gốc và lời Việt trong hộp thoại trước khi lưu. Dùng **Hoàn tác thao tác đoạn** để khôi phục thao tác gần nhất trong phiên đang mở.
@@ -149,7 +155,7 @@ Nếu đổi giữa hai nơi lưu đã chọn, chép các thư mục con tương
 
 ## Âm thanh và dữ liệu
 
-- MP3 chứa lời đọc theo mốc thời gian của video. MP4 giữ hình và thay toàn bộ luồng âm thanh gốc bằng lời Việt, vì vậy nhạc và hiệu ứng trong luồng âm thanh gốc cũng được thay thế. Đoạn dịch dài có thể được đọc nhanh để khớp hình.
+- Khi bật lồng tiếng và chọn **Chỉ lời Việt**, MP3 chứa lời đọc theo mốc thời gian của video. MP4 dùng lời Việt, vì vậy nhạc và hiệu ứng trong luồng âm thanh gốc cũng được thay thế. Đoạn dịch dài có thể được đọc nhanh để khớp hình.
 - Whisper nhận diện **ngôn ngữ chính** của video. Video xen kẽ nhiều ngôn ngữ, nhiều tạp âm hoặc nói chồng tiếng có thể cần sửa tay. Những ngôn ngữ mô hình dịch không hỗ trợ vẫn có thể được nhập tiếng Việt thủ công.
 - Chép lời và dịch chạy trên máy sau khi tải mô hình. **Hoài Mỹ** và **Nam Minh** gửi lời cần đọc tới dịch vụ Microsoft Edge khi bạn xác nhận xuất. Nếu Edge bị ngắt kết nối, ứng dụng giữ các câu đã tạo và thử lại từng câu. [Edge TTS](https://github.com/rany2/edge-tts)
 - **Piper (trên máy)** tạo một giọng Việt riêng sau khi tải mô hình khoảng 63 MB. Có thể dùng giọng này khi Edge gặp lỗi hoặc khi không có Internet. [Piper](https://github.com/OHF-Voice/piper1-gpl) · [Mô hình VAIS 1000](https://huggingface.co/rhasspy/piper-voices/blob/320d5f7f7751a17ef6512d5c23863056c6a11c0f/vi/vi_VN/vais1000/medium/MODEL_CARD)

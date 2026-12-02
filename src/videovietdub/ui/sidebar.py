@@ -121,7 +121,8 @@ class StepItem(QFrame):
         self.icon_label = StepIcon(step_id, self)
         self.name_label = QLabel(name)
         self.name_label.setObjectName("StepName")
-        self.state_label = QLabel(STEP_SUBTITLES[step_id])
+        self.subtitle = STEP_SUBTITLES[step_id]
+        self.state_label = QLabel(self.subtitle)
         self.state_label.setObjectName("NavSubtitle")
         self.state_label.setWordWrap(True)
         layout.addWidget(self.node, 0, 0, Qt.AlignCenter)
@@ -145,7 +146,7 @@ class StepItem(QFrame):
         self.name_label.style().polish(self.name_label)
         self.icon_label.active = self.active
         self.icon_label.update()
-        description = STEP_SUBTITLES[self.step_id] if state in (StepState.IDLE, StepState.DONE) else STATE_TEXT[state]
+        description = self.subtitle if state in (StepState.IDLE, StepState.DONE) else STATE_TEXT[state]
         self.state_label.setText(description)
         self.setToolTip(f"{self.name_label.text()} · {description}")
         self.update()
@@ -200,11 +201,15 @@ class StepSidebar(QFrame):
         items_layout.addStretch(1)
         self._current = None
 
-    def set_states(self, states):
+    def set_states(self, states, *, dubbing_enabled=True):
         for step_id, item in self.items.items():
             state = states.get(step_id, StepState.IDLE)
             if step_id == StepId.REVIEW:
-                state = review_badge(state, states.get(StepId.VOICE, StepState.IDLE))
+                item.name_label.setText(STAGE_LABELS[step_id] if dubbing_enabled else "Duyệt bản dịch")
+                item.subtitle = STEP_SUBTITLES[step_id] if dubbing_enabled else "Sửa và duyệt phụ đề Việt"
+                state = review_badge(state, states.get(StepId.VOICE, StepState.IDLE), dubbing_enabled=dubbing_enabled)
+            elif step_id == StepId.EXPORT:
+                item.subtitle = STEP_SUBTITLES[step_id] if dubbing_enabled else "Xuất video và phụ đề Việt"
             item.set_state(state)
         self.rail.update()
 

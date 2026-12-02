@@ -306,9 +306,19 @@ class ReviewPage(StepPage):
         selected = state.selected_part is not None
         self.table.setEnabled(not state.busy)
         self.editor.setReadOnly(not selected or state.busy)
-        self.project_speed.setEnabled(state.project is not None and not state.busy)
-        self.part_speed.setEnabled(selected and not state.busy)
-        self.auto_speed_button.setEnabled(selected and state.selected_part.speech_speed is not None and not state.busy)
+        self.project_speed.setEnabled(state.project is not None and state.dubbing_enabled and not state.busy)
+        self.part_speed.setEnabled(selected and state.dubbing_enabled and not state.busy)
+        self.auto_speed_button.setEnabled(
+            selected and state.dubbing_enabled and state.selected_part.speech_speed is not None and not state.busy
+        )
+        for widget in (
+            self.project_speed,
+            self.part_speed,
+            self.auto_speed_button,
+            self.speed_hint,
+            self.speaker_button,
+        ):
+            widget.setVisible(state.dubbing_enabled)
         self.voice.apply_state(state)
         self.play_button.setEnabled(selected and not state.busy)
         self.skip_button.setEnabled(selected and not state.busy)
@@ -329,9 +339,11 @@ class ReviewPage(StepPage):
         self.subtitle_button.setEnabled(available)
         self.import_srt_action.setEnabled(available)
         self.ocr_action.setEnabled(available)
-        self.speaker_button.setEnabled(available)
-        self.assign_speaker_action.setEnabled(selected)
-        self.group_action.setEnabled(available and any(not part.speaker_id for part in state.parts))
+        self.speaker_button.setEnabled(available and state.dubbing_enabled)
+        self.assign_speaker_action.setEnabled(selected and state.dubbing_enabled)
+        self.group_action.setEnabled(
+            available and state.dubbing_enabled and any(not part.speaker_id for part in state.parts)
+        )
         part = state.selected_part
         self.review_mark_action.setEnabled(selected and part.vietnamese is not None)
         self.review_mark_action.setText("Đánh dấu chưa duyệt" if part and part.reviewed else "Đánh dấu đã duyệt")
