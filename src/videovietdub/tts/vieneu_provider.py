@@ -21,6 +21,7 @@ from videovietdub.tts.base import TTSProvider, Voice
 
 LOG = logging.getLogger(__name__)
 SDK_VERSION = "3.8.5"
+PREFERRED_TURBO_VOICES = ("Ngọc Huyền", "Trúc Ly", "Thùy Dung", "Hải Đăng")
 VIENEU_ERRORS = {
     "memory": "VieNeu thiếu bộ nhớ khi tạo giọng. Hãy thử v3 Nano.",
     "dependency": "VieNeu thiếu thư viện hoặc Windows không tải được DLL.",
@@ -230,6 +231,9 @@ class VieNeuTTSProvider(TTSProvider):
 
     def voices(self, report, cancel=None):
         self.check_available(report, cancel)
+        if self.mode == "v3turbo":
+            rank = {voice: index for index, voice in enumerate(PREFERRED_TURBO_VOICES)}
+            return sorted(VIENEU.catalog, key=lambda voice: rank.get(voice.id, len(rank)))
         return VIENEU.catalog
 
     def cache_voice(self, voice):

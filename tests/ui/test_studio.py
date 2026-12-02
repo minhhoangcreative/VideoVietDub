@@ -321,6 +321,32 @@ def test_voice_catalog_and_filters(studio):
     assert studio.voice_controls.gender_box.count() == 0 and not studio.voice_controls.gender_box.isEnabled()
 
 
+def test_kokoro_presets_are_available_without_loading_the_model(studio, ready_project, monkeypatch):
+    from videovietdub.tts import kokoro
+
+    def unexpected_load(*_args):
+        pytest.fail("Switching provider must work before the model is downloaded")
+
+    monkeypatch.setattr(kokoro, "load_engine", unexpected_load)
+    studio.analyzed((ready_project, "", []))
+    studio.voice_controls.provider_box.setCurrentText("Kokoro tiếng Việt (trên máy)")
+    assert studio.voice_controls.voice_ids == (
+        "Hưng Thịnh",
+        "Mạnh Dũng",
+        "Ngọc Huyền",
+        "Phát Tài",
+        "Thành Đạt",
+        "Thục Trinh",
+    )
+    studio.voice_controls.voice_box.setCurrentText("Thục Trinh")
+    assert ready_project.provider_key == "kokoro"
+    assert ready_project.voice == "Thục Trinh"
+    assert json.loads((data_dir() / "voice-settings.json").read_text(encoding="utf-8")) == {
+        "provider": "kokoro",
+        "voice": "Thục Trinh",
+    }
+
+
 def test_change_voice_saves_preference_and_project(studio, ready_project, monkeypatch):
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     studio.analyzed((ready_project, "", []))

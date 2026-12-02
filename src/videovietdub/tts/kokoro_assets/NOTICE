@@ -1,0 +1,6 @@
+Kokoro Vietnamese by iamdinhthuan / ContextBoxAI. Apache License 2.0.
+https://github.com/iamdinhthuan/Kokoro-Vietnamese
+https://huggingface.co/contextboxai/Kokoro-Vietnamese/tree/9f210d622209fcc216fe2ac6159fed2ff381cb8a
+config.json is copied from the model package. voices.npz contains one exact float32
+style vector per selected preset, converted from the upstream voicepacks.
+The ONNX acoustic model is retrieved separately by VideoVietDub.

@@ -17,9 +17,11 @@ dependencies = [
     "imageio-ffmpeg==0.8.2",
     "langcodes[data]==3.5.1",
     "numpy>=2,<3",
+    "onnxruntime>=1.14,<2",
     "piper-tts==1.8.0",
     "PySide6-Essentials>=6.8,<7",
     "sentencepiece==0.2.3",
+    "vig2p==0.1.2",
     "yt-dlp[default]>=2026.11.23",
 ]
 
@@ -38,6 +40,7 @@ videovietdub = "videovietdub.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"videovietdub.tts" = ["kokoro_assets/*"]
 "videovietdub.ui" = ["icons/*.svg", "icons/LICENSE", "branding/*"]
 
 [tool.ruff]

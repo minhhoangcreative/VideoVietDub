@@ -112,7 +112,7 @@ class Studio(QObject):
         self.provider_key, self.voice = load_voice_setting()
         self.gender = ALL
         self.region = ALL
-        self.voice_catalog = {key: PROVIDERS[key].voices(None) for key in ("edge", "piper")}
+        self.voice_catalog = {key: PROVIDERS[key].voices(None) for key in ("edge", "piper", "kokoro")}
         self.state = UiState()
 
         self.source = SourcePage()

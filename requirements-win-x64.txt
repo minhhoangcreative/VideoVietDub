@@ -41,6 +41,7 @@ pycryptodomex==3.24.2
 PySide6-Essentials==6.12.0
 PyYAML==6.0.4
 requests==2.34.2
+sea-g2p==0.11.0
 sentencepiece==0.2.3
 shiboken6==6.12.0
 tabulate==0.10.0
@@ -49,6 +50,7 @@ tqdm==4.70.1
 truststore==0.10.5
 typing_extensions==4.16.0
 urllib3==2.8.0
+vig2p==0.1.2
 websockets==17.4
 yarl==1.25.1
 yt-dlp-ejs==0.8.0

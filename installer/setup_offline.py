@@ -18,7 +18,7 @@ import subprocess, sys
 import videovietdub.runtime as runtime
 runtime.use_bundled_vc_runtime()
 try:
-    import av, ctranslate2, onnxruntime, faster_whisper, sentencepiece, edge_tts, imageio_ffmpeg, piper, yt_dlp
+    import av, ctranslate2, onnxruntime, faster_whisper, sentencepiece, edge_tts, imageio_ffmpeg, piper, vig2p, yt_dlp
     from PySide6 import QtWidgets
     import videovietdub.core, videovietdub.ui.mainwindow
 except (ImportError, OSError) as error:

@@ -35,11 +35,11 @@ cd VideoVietDub
 | Nhận diện ngôn ngữ và chép lời | Faster Whisper |
 | Dịch sang tiếng Việt | TranslateGemma 4B qua Ollama hoặc M2M100 |
 | OCR phụ đề cứng tiếng Trung (thử nghiệm) | PP-OCRv4 Mobile qua ONNX Runtime trên CPU |
-| Tạo giọng | VieNeu-TTS v3 Turbo, VieNeu-TTS v3 Nano, Piper hoặc Microsoft Edge TTS |
+| Tạo giọng | VieNeu-TTS v3 Turbo, VieNeu-TTS v3 Nano, Kokoro, Piper hoặc Microsoft Edge TTS |
 | Giao diện | PySide6 (Qt 6), thanh bên điều hướng theo 5 bước |
 | Xuất tệp | FFmpeg |
 
-Chọn **M2M100** nếu cần bộ dịch nhẹ hơn. VieNeu và Piper tạo giọng trên máy sau khi tải mô hình. Microsoft Edge TTS cần Internet và gửi văn bản cần đọc đến dịch vụ Microsoft.
+Chọn **M2M100** nếu cần bộ dịch nhẹ hơn. VieNeu, Kokoro và Piper tạo giọng trên máy sau khi tải mô hình. Kokoro dùng ONNX trên CPU, với sáu giọng dựng sẵn. Lần đầu nghe thử hoặc tạo giọng cần tải model khoảng 326 MB vào kho model AI đã chọn. Microsoft Edge TTS cần Internet và gửi văn bản cần đọc đến dịch vụ Microsoft.
 
 ## Dựng bộ cài và đóng gói
 
@@ -75,7 +75,7 @@ VideoVietDub/
 │   ├── runtime/                thư mục dữ liệu, lỗi, khoá tệp, VC++ runtime, nhật ký
 │   ├── core/                   pipeline không có giao diện: tải, chép lời, dịch, căn giọng, xuất
 │   │   └── translation/        TranslateGemma (Ollama) và M2M100
-│   ├── tts/                    Edge TTS, Piper, VieNeu (tiến trình con)
+│   ├── tts/                    Edge TTS, Piper, Kokoro, VieNeu (tiến trình con)
 │   ├── settings/               thư mục làm việc / xuất, giọng và bộ dịch đã chọn
 │   └── ui/                     PySide6: header, thanh bên 5 bước, project header, status bar, từng trang
 │       ├── theme.py            design token Light Theme (màu, chữ, khoảng cách, QSS)
