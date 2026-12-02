@@ -1568,11 +1568,10 @@ class Studio(QObject):
             if uses_online_voice(project)
             else "Giọng được tạo trên máy. Lần đầu có thể cần tải mô hình."
         )
-        soundtrack = (
-            "Bản xuất sẽ trộn lời Việt với nền đã chọn."
-            if project.audio_mix.mode != "voice"
-            else "Bản xuất sẽ dùng lời Việt."
-        )
+        soundtrack = {
+            "voice": "Bản xuất sẽ dùng lời Việt.",
+            "original": "Bản xuất sẽ trộn lời Việt với âm thanh gốc, gồm cả lời thoại gốc.",
+        }.get(project.audio_mix.mode, "Bản xuất sẽ trộn lời Việt với nền đã chọn.")
         image = (
             "Video sẽ được mã hóa lại theo tùy chọn khung hình và phụ đề."
             if project.video_output.reencode

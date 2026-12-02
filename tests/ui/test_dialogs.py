@@ -214,6 +214,20 @@ def test_audio_settings_validate_before_saving(qtbot, sample_project, tmp_path):
     assert sample_project.audio_mix.mode == "voice"
 
 
+def test_audio_settings_offer_original_sound_without_separation(qtbot, sample_project):
+    dialog = AudioMixDialog(sample_project, True)
+    qtbot.addWidget(dialog)
+    dialog.mode.setCurrentIndex(dialog.mode.findData("original"))
+    assert dialog.mode.currentText() == "Giữ âm thanh gốc"
+    assert dialog.background_db.isEnabled() and dialog.duck_db.isEnabled()
+    assert dialog.separate.isHidden() and not dialog.form.layout().isRowVisible(dialog.track_row)
+    with qtbot.waitSignal(dialog.preview_requested) as preview:
+        dialog.preview_button.click()
+    dialog.save_button.click()
+    assert dialog.result() == QDialog.Accepted
+    assert preview.args == [dialog.mix] and dialog.mix.mode == "original"
+
+
 def test_speaker_group_confirmation_can_merge_by_label(qtbot, sample_project):
     sample_project.speakers["host"] = Speaker("host", "Chủ nhà")
     dialog = SpeakerGroupsDialog(sample_project, [[0, 2], [1]])

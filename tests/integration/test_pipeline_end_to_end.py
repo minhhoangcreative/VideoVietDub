@@ -289,6 +289,83 @@ def test_mixed_export_stereo_ducking_and_written_glossary(video_project, fake_pr
     assert music_level(1.8, 0.12) == pytest.approx(music_level(0.2, 0.12), rel=0.18)
 
 
+@pytest.mark.parametrize("video_offset", [0, 0.4])
+def test_original_soundtrack_stays_in_sync_in_preview_and_export(video_project, fake_provider, tmp_path, video_offset):
+    import numpy as np
+
+    from videovietdub.core import Segment
+    from videovietdub.core.audio_mix import preview_mix
+    from videovietdub.core.ffmpeg import ffmpeg
+    from videovietdub.core.models import AudioMix, Project
+
+    project = video_project
+    delayed = tmp_path / "delayed-original.mp4"
+    # Exercise an audio stream that starts late, and a delayed video with sound already on its timeline.
+    audio_delay = 0 if video_offset else 0.55
+    audio_filter = ("-af", "adelay=950:all=1") if video_offset else ()
+    ffmpeg(
+        "-itsoffset",
+        video_offset,
+        "-i",
+        project.video,
+        "-itsoffset",
+        audio_delay,
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=900:duration=3",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        *audio_filter,
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        delayed,
+    )
+    prepare_source(project, delayed)
+    assert project.video_offset == pytest.approx(video_offset)
+    assert project.audio_offset == pytest.approx(-0.4 if video_offset else 0.53, abs=0.04)
+    project.tts_provider, project.voice = "fake", "Giọng thử"
+    project.segments = [Segment(1.25, 1.95, "Dialogue", "Chào bạn nhé")]
+    project.audio_mix = AudioMix("original", voice_db=0, background_db=0, duck_db=20)
+    project.save()
+    project = Project.load(project.folder / "project.json")
+    timings, quality = [], []
+    folder, _ = export_project(project, tmp_path, lambda _: None, on_timing=timings.append, on_quality=quality.append)
+    assert not quality[0].silent_starts
+    cue = read_srt(folder / "Tieng Viet.srt", project.duration + project.video_offset)[0]
+    assert cue.start_ms == round((timings[0].placed_start + project.video_offset) * 1000)
+    assert "Giữ âm thanh gốc" in (folder / "Bao cao kiem tra.txt").read_text(encoding="utf-8-sig")
+
+    rate = 24_000
+
+    def samples_from(path):
+        raw = ffmpeg("-i", path, "-ac", 1, "-ar", rate, "-f", "f32le", "pipe:1")
+        return np.frombuffer(raw, dtype="<f4")
+
+    def original_level(samples, start):
+        block = samples[round(start * rate) : round((start + 0.12) * rate)]
+        assert len(block) > 0
+        reference = np.exp(2j * np.pi * 900 * np.arange(len(block)) / rate)
+        return abs(np.mean(block * reference))
+
+    for suffix, offset in (("mp3", 0), ("mp4", project.video_offset)):
+        audio = samples_from(folder / f"Tieng Viet.{suffix}")
+        original = original_level(audio, 0.9 + offset)
+        assert original > 0.03
+        assert original_level(audio, 0.2 + offset) < original / 20
+        assert original_level(audio, 1.40 + offset) < original / 4
+        assert original_level(audio, 2.3 + offset) == pytest.approx(original, rel=0.15)
+
+    preview, _ = preview_mix(project, 0, lambda _: None, timing=timings[0])
+    sample = samples_from(preview)
+    assert original_level(sample, 0.06) > 0.03
+    assert original_level(sample, 0.48) < original_level(sample, 0.06) / 4
+
+
 def test_validate_voice_project(video_project, fake_whisper):
     transcribe(video_project, lambda update: None)
     with pytest.raises(PipelineError, match="chưa có bản dịch"):

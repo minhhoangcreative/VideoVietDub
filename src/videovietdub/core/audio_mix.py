@@ -12,12 +12,21 @@ _BLOCK = 8192
 _ATTACK = 0.045
 _RELEASE = 0.18
 
+MIX_LABELS = {
+    "voice": "Chỉ lời Việt",
+    "original": "Giữ âm thanh gốc",
+    "track": "Tệp nền riêng",
+    "separate": "Nền tách từ video",
+}
+
 
 def validate_mix(project, mix):
-    if mix.mode not in {"voice", "track", "separate"}:
+    if mix.mode not in MIX_LABELS:
         raise PipelineError("Chế độ âm thanh nền không hợp lệ.")
     if not (-24 <= mix.voice_db <= 6 and -36 <= mix.background_db <= 0 and 0 <= mix.duck_db <= 36):
         raise PipelineError("Mức âm lượng nằm ngoài giới hạn.")
+    if mix.mode == "original" and not project.video.is_file():
+        raise PipelineError("Không tìm thấy video để đọc âm thanh gốc.")
     if mix.mode == "track" and (not mix.track or not Path(mix.track).is_file()):
         raise PipelineError("Không tìm thấy tệp nhạc nền. Hãy chọn tệp khác hoặc dùng Chỉ lời Việt.")
     if mix.mode == "separate":
@@ -28,6 +37,8 @@ def validate_mix(project, mix):
 
 
 def _background_path(project, mix):
+    if mix.mode == "original":
+        return project.video
     if mix.mode == "separate":
         from videovietdub.core.separation import separated_background
 
@@ -106,11 +117,16 @@ def mix_audio(project, voice, destination, rate, intervals, progress, cancel, *,
         with tempfile.TemporaryDirectory(prefix="background-", dir=project.folder) as temporary:
             raw = Path(temporary) / "background.pcm"
             audio = _background_path(project, mix)
+            original = mix.mode == "original"
+            # Source timestamps are relative to the container. The mixing timeline starts with the first video frame.
+            seek = start + project.video_offset if original else start
+            filters = "aresample=async=1:first_pts=0,apad" if original else "apad"
+            label = "Đang đọc âm thanh gốc" if original else "Đang đọc âm thanh nền"
             try:
                 encode_media(
                     (
                         "-ss",
-                        f"{start:.9f}",
+                        f"{seek:.9f}",
                         "-i",
                         audio,
                         "-map",
@@ -121,7 +137,7 @@ def mix_audio(project, voice, destination, rate, intervals, progress, cancel, *,
                         "-ar",
                         rate,
                         "-af",
-                        "apad",
+                        filters,
                         "-t",
                         f"{duration:.9f}",
                         "-f",
@@ -131,12 +147,13 @@ def mix_audio(project, voice, destination, rate, intervals, progress, cancel, *,
                     duration,
                     progress,
                     "export",
-                    "Đang đọc âm thanh nền",
+                    label,
                     cancel,
                 )
             except PipelineError as error:
+                source = "âm thanh gốc" if original else "âm thanh nền"
                 raise PipelineError(
-                    "Không đọc được âm thanh nền. Hãy chọn tệp nền khác hoặc dùng Chỉ lời Việt."
+                    f"Không đọc được {source}. Hãy chọn tệp nền riêng hoặc dùng Chỉ lời Việt."
                 ) from error
             with raw.open("rb") as background:
                 _write_mix(words, background, result, frames, rate, intervals, mix, progress, cancel)

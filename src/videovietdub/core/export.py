@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from uuid import uuid4
 
-from videovietdub.core.audio_mix import mix_audio, validate_mix
+from videovietdub.core.audio_mix import MIX_LABELS, mix_audio, validate_mix
 from videovietdub.core.export_quality import check_export
 from videovietdub.core.ffmpeg import encode_media
 from videovietdub.core.models import Progress
@@ -36,6 +36,7 @@ def write_report(folder, project, cues, quality, fast, canvas):
         f"Khung hình: {options.ratio} · {dimensions}",
         f"Video: {'đã mã hóa lại' if options.reencode else 'đã sao chép luồng hình'}",
         f"Phụ đề: {len(cues)} đoạn · {'có gắn chữ lên hình' if options.burn_subtitles else 'tệp SRT rời'}",
+        f"Âm thanh: {MIX_LABELS[project.audio_mix.mode]}",
         "Tệp: Tieng Viet.mp4, Tieng Viet.mp3, Tieng Viet.srt",
         "",
         quality.summary(),

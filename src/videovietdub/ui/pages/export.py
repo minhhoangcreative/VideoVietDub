@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 
 from videovietdub.core import Project, effective_speed, format_speed
+from videovietdub.core.audio_mix import MIX_LABELS
 from videovietdub.ui import widgets
 from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.pages.base import StepPage
@@ -68,8 +69,7 @@ class ExportPage(StepPage):
         segments = project.segments
         done = sum(1 for part in segments if part.vietnamese is not None and part.vietnamese.strip())
         skipped = sum(1 for part in segments if part.vietnamese is not None and not part.vietnamese.strip())
-        source = {"voice": "Chỉ lời Việt", "track": "Tệp nền riêng", "separate": "Nền tách từ video"}
-        background = source.get(project.audio_mix.mode, project.audio_mix.mode)
+        background = MIX_LABELS.get(project.audio_mix.mode, project.audio_mix.mode)
         options = project.video_output
         frame = "gốc" if options.ratio == "original" else options.ratio
         subtitle = "gắn lên hình và SRT" if options.burn_subtitles else "SRT rời"

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from videovietdub.core.audio_mix import validate_mix
+from videovietdub.core.audio_mix import MIX_LABELS, validate_mix
 from videovietdub.core.audio_models import SEPARATION_ASSET
 from videovietdub.core.models import AudioMix
 from videovietdub.core.separation import separated_background
@@ -41,11 +41,8 @@ class AudioMixDialog(WorkspaceDialog):
         form.setContentsMargins(0, 0, 0, 0)
         mix = project.audio_mix
         self.mode = QComboBox()
-        for key, label in (
-            ("voice", "Chỉ lời Việt"),
-            ("track", "Dùng tệp nền riêng"),
-            ("separate", "Tách nền từ video · Thử nghiệm"),
-        ):
+        choices = {**MIX_LABELS, "track": "Dùng tệp nền riêng", "separate": "Tách nền từ video · Thử nghiệm"}
+        for key, label in choices.items():
             self.mode.addItem(label, key)
         self.mode.setCurrentIndex(max(0, self.mode.findData(mix.mode)))
         form.addRow("Nguồn âm thanh", self.mode)
@@ -64,6 +61,7 @@ class AudioMixDialog(WorkspaceDialog):
         track_layout.addWidget(self.track, 1)
         track_layout.addWidget(self.browse)
         form.addRow("Tệp nền riêng", track_row)
+        self.track_row = track_row
 
         self.voice_db, self.background_db, self.duck_db = QSpinBox(), QSpinBox(), QSpinBox()
         self.sliders = {}
@@ -133,8 +131,7 @@ class AudioMixDialog(WorkspaceDialog):
     def refresh(self):
         mode = self.mode.currentData()
         track = mode == "track"
-        self.track.setEnabled(track)
-        self.browse.setEnabled(track)
+        self.form.layout().setRowVisible(self.track_row, track)
         for field in (self.background_db, self.duck_db):
             field.setEnabled(mode != "voice")
             self.sliders[field].setEnabled(mode != "voice")
@@ -149,6 +146,8 @@ class AudioMixDialog(WorkspaceDialog):
                 if ready
                 else f"Model tách nền {SEPARATION_ASSET.size_mb}. Lần đầu dùng có thể cần tải."
             )
+        elif mode == "original":
+            self.note.setText("Bản trộn giữ nhạc, hiệu ứng và lời thoại gốc. Chỉnh mức giảm nền để lời Việt dễ nghe.")
         elif track:
             self.note.setText("Tệp nền bắt đầu từ đầu video. Khi tệp kết thúc, bản trộn tiếp tục với lời Việt.")
         else:
