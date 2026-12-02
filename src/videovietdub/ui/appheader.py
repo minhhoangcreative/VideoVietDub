@@ -33,11 +33,18 @@ class AppHeader(QFrame):
 
         self.new_window_button = widgets.button("Cửa sổ mới", "square-plus")
         self.recent_button = widgets.button("Mở dự án", "folder-open")
+        self.batch_button = widgets.button("Hàng đợi", "list-video")
         self.settings_button = widgets.button("Cài đặt", "settings")
         self.logs_button = widgets.button("Nhật ký", "file-text")
-        for button in (self.new_window_button, self.recent_button, self.settings_button, self.logs_button):
+        for button in (
+            self.new_window_button,
+            self.recent_button,
+            self.batch_button,
+            self.settings_button,
+            self.logs_button,
+        ):
             layout.addWidget(button)
 
     def set_enabled(self, enabled):
-        for button in (self.new_window_button, self.recent_button, self.settings_button):
+        for button in (self.new_window_button, self.recent_button, self.batch_button, self.settings_button):
             button.setEnabled(enabled)

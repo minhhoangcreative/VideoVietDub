@@ -1,6 +1,6 @@
 # VideoVietDub
 
-Ứng dụng Windows để lồng tiếng Việt cho video YouTube hoặc video có sẵn trên máy. Bạn có thể sửa bản dịch theo từng mốc thời gian trước khi tạo giọng và xuất MP3, MP4 và SRT.
+Ứng dụng Windows để lồng tiếng Việt cho video YouTube hoặc video có sẵn trên máy. Bạn có thể xử lý nhiều video trong hàng đợi, sửa bản dịch theo từng mốc rồi xuất MP3, MP4, SRT và báo cáo kiểm tra.
 
 ## Bắt đầu
 
@@ -21,9 +21,11 @@ cd VideoVietDub
 1. Dán link YouTube và bấm **Tải và dịch**, hoặc bấm **Chọn video trên máy…**.
 2. Kiểm tra lời gốc và sửa bản dịch tiếng Việt theo từng đoạn. Ứng dụng tự lưu bản nháp.
 3. Chọn giọng, nghe mẫu và chỉnh tốc độ đọc cho cả dự án hoặc từng đoạn, tối đa **2×**.
-4. Dùng **Chỉnh đoạn** để đổi mốc, tách, gộp hoặc hoàn tác. **Phụ đề SRT** có lệnh xuất bản nháp và nhập lại lời Việt. Mở **Kiểm tra độ dài** để xem các dòng báo đỏ và yêu cầu **Gợi ý rút gọn**.
+4. Dùng **Chỉnh đoạn** để đổi mốc, tách, gộp hoặc hoàn tác. **Phụ đề** có lệnh xuất bản nháp, nhập lại lời Việt và đọc chữ tiếng Trung đã gắn sẵn lên hình. Mở **Kiểm tra độ dài** để xem các dòng báo đỏ và yêu cầu **Gợi ý rút gọn**.
 5. Dùng **Thuật ngữ** để giữ cách viết và cách đọc riêng. Dùng **Người nói** để gán giọng dựng sẵn theo nhân vật hoặc theo đoạn.
-6. Ở **Xuất tệp**, chọn **Âm thanh nền** nếu cần trộn nền. Bấm **Chốt bản dịch và xuất…** để lấy MP3, MP4 và SRT theo mốc giọng lồng. Bạn có thể chọn thư mục làm việc, thư mục xuất và thư mục model AI trong **Cài đặt**.
+6. Ở **Xuất tệp**, chọn **Âm thanh nền** và **Khung hình và phụ đề** nếu cần. Có thể giữ khung gốc hoặc chọn 16:9, 9:16, 1:1 và gắn chữ Việt. Bấm **Chốt bản dịch và xuất…** để lấy gói kết quả theo mốc giọng lồng.
+
+Để nhập nhiều video, bấm **Hàng đợi** ở thanh trên. Ứng dụng xử lý lần lượt và giữ từng bản nháp ở **Chờ duyệt** trước khi xuất. [Xem hướng dẫn](HUONG-DAN.md).
 
 ## Nhận diện, dịch và tạo giọng
 
@@ -32,6 +34,7 @@ cd VideoVietDub
 | Tải video YouTube | yt-dlp và Node.js |
 | Nhận diện ngôn ngữ và chép lời | Faster Whisper |
 | Dịch sang tiếng Việt | TranslateGemma 4B qua Ollama hoặc M2M100 |
+| OCR phụ đề cứng tiếng Trung (thử nghiệm) | PP-OCRv4 Mobile qua ONNX Runtime trên CPU |
 | Tạo giọng | VieNeu-TTS v3 Turbo, VieNeu-TTS v3 Nano, Piper hoặc Microsoft Edge TTS |
 | Giao diện | PySide6 (Qt 6), thanh bên điều hướng theo 5 bước |
 | Xuất tệp | FFmpeg |

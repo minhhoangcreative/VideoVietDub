@@ -10,6 +10,7 @@ from videovietdub.core.config import LANGUAGE_ALIASES, THREADS, TRANSLATION_MODE
 from videovietdub.core.glossary import apply_terms
 from videovietdub.core.models import Progress
 from videovietdub.runtime.errors import PipelineError, check_cancel
+from videovietdub.runtime.formatting import format_timestamp
 from videovietdub.runtime.models import model_files
 
 LOG = logging.getLogger(__name__)
@@ -63,5 +64,7 @@ def translate_pending(project, pending, progress, *, rapid=False, cancel=None):
                 "translate", "Đang dịch sang tiếng Việt", done / len(pending), f"{done}/{len(pending)} đoạn đã xử lý"
             )
         )
-    if any(part.vietnamese is None for part in pending):
-        raise PipelineError("Một số đoạn chưa dịch được. Bạn có thể nhập bản dịch hoặc thử dịch lại.")
+    incomplete = next((part for part in pending if part.vietnamese is None), None)
+    if incomplete is not None:
+        stamp = format_timestamp(incomplete.start)
+        raise PipelineError(f"Một số đoạn chưa dịch được, bắt đầu tại {stamp}. Bạn có thể nhập bản dịch hoặc thử lại.")

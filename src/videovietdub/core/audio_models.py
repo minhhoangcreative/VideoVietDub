@@ -20,18 +20,20 @@ class AudioAsset:
     size: int
     checksum: str
     release: str
+    group: str = "audio-tools"
 
     @property
     def path(self):
-        return (model_storage() or data_dir()) / "models" / "audio-tools" / self.filename
+        return (model_storage() or data_dir()) / "models" / self.group / self.filename
 
     @property
     def size_mb(self):
         return f"{self.size / 1_000_000:.0f} MB"
 
-    def ready(self):
+    def ready(self, *, verify=False):
         try:
-            return self.path.stat().st_size == self.size
+            path = self.path
+            return _present(path, self) if verify else path.stat().st_size == self.size
         except OSError:
             return False
 

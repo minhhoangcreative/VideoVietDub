@@ -30,23 +30,29 @@ def check_ffmpeg(code, stderr):
         raise PipelineError(f"FFmpeg gặp lỗi.\n{detail[-700:]}")
 
 
-def ffmpeg(*arguments, timeout=None):
+def ffmpeg(*arguments, timeout=None, cwd=None):
     result = subprocess.run(
         ffmpeg_command(arguments),
         capture_output=True,
         timeout=timeout,
+        cwd=cwd,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
     check_ffmpeg(result.returncode, result.stderr)
     return result.stdout
 
 
-def encode_media(arguments, duration, progress, stage, label, cancel=None):
+def encode_media(arguments, duration, progress, stage, label, cancel=None, *, cwd=None):
     """Runs FFmpeg, reporting completion against ``duration`` when it is known, else an indeterminate bar."""
     check_cancel(cancel)
-    if progress is None:
-        ffmpeg(*arguments)
+    if progress is None and cancel is None:
+        ffmpeg(*arguments, cwd=cwd)
         return
+    if progress is None:
+
+        def progress(_update):
+            pass
+
     has_duration = bool(duration and duration > 0 and math.isfinite(duration))
     progress(Progress(stage, label, 0 if has_duration else None))
     command = ffmpeg_command(("-progress", "pipe:1", "-nostats", *arguments))
@@ -58,6 +64,7 @@ def encode_media(arguments, duration, progress, stage, label, cancel=None):
             text=True,
             encoding="utf-8",
             errors="replace",
+            cwd=cwd,
             creationflags=subprocess.CREATE_NO_WINDOW,
         ) as process:
             try:

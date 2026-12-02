@@ -58,6 +58,20 @@ class AudioMix:
     duck_db: int = 12
 
 
+@dataclass(frozen=True)
+class VideoOutput:
+    ratio: str = "original"
+    fit: str = "pad"
+    burn_subtitles: bool = False
+    subtitle_size: int = 5
+    subtitle_position: str = "bottom"
+    subtitle_box: bool = True
+
+    @property
+    def reencode(self):
+        return self.ratio != "original" or self.burn_subtitles
+
+
 @dataclass
 class Segment:
     start: float
@@ -91,6 +105,8 @@ class Project:
     address_style: str = ""
     speakers: dict[str, Speaker] = field(default_factory=dict)
     audio_mix: AudioMix = field(default_factory=AudioMix)
+    video_output: VideoOutput = field(default_factory=VideoOutput)
+    last_export: str = ""
 
     @property
     def provider_key(self):
@@ -125,6 +141,7 @@ class Project:
         data["glossary"] = [GlossaryEntry(**entry) for entry in data.get("glossary", ())]
         data["speakers"] = {key: Speaker(**value) for key, value in data.get("speakers", {}).items()}
         data["audio_mix"] = AudioMix(**data.get("audio_mix", {}))
+        data["video_output"] = VideoOutput(**data.get("video_output", {}))
         project = cls(folder=path.parent, **data)
         if not project.video.is_file():
             raise PipelineError("Thiếu source.mp4 trong thư mục dự án.")

@@ -320,7 +320,12 @@ def test_export_project_writes_mp3_and_mp4(video_project, fake_whisper, fake_m2m
     updates = []
     folder, fast = export_project(video_project, output, lambda update: updates.append(update))
     assert folder.parent == output and folder.name.startswith("Video _thử__ phần 1_2 - Tieng Viet - ")
-    assert sorted(path.name for path in folder.iterdir()) == ["Tieng Viet.mp3", "Tieng Viet.mp4", "Tieng Viet.srt"]
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "Bao cao kiem tra.txt",
+        "Tieng Viet.mp3",
+        "Tieng Viet.mp4",
+        "Tieng Viet.srt",
+    ]
     assert fast == []
     with av.open(str(folder / "Tieng Viet.mp4")) as container:
         assert abs(container.duration / av.time_base - 3.0) < 0.2

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from videovietdub.core.ffmpeg import ffmpeg_path
 from videovietdub.core.models import Progress
-from videovietdub.runtime.errors import PipelineError
+from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.paths import APP_ROOT
 
 LOG = logging.getLogger(__name__)
@@ -64,13 +64,14 @@ def find_javascript_runtime():
     return runtime, executable
 
 
-def download_video(url, folder, progress):
+def download_video(url, folder, progress, *, cancel=None):
     from yt_dlp import YoutubeDL
     from yt_dlp.utils import DownloadError
 
     runtime, executable = find_javascript_runtime()
 
     def report_download(event):
+        check_cancel(cancel)
         info = event.get("info_dict", {})
         if info.get("vcodec") == "none":
             stream = "âm thanh"
@@ -94,6 +95,7 @@ def download_video(url, folder, progress):
         "noprogress": True,
         "logger": DownloadLogger(),
         "progress_hooks": [report_download],
+        "postprocessor_hooks": [lambda _event: check_cancel(cancel)],
         "socket_timeout": 25,
         "retries": 3,
         "fragment_retries": 3,
@@ -113,6 +115,7 @@ def download_video(url, folder, progress):
         with YoutubeDL(options) as downloader:
             info = downloader.extract_info(url, download=True)
     except DownloadError as error:
+        check_cancel(cancel)
         raise PipelineError(f"Không tải được video từ YouTube.\n{error}") from error
     files = list(folder.glob("download.*"))
     videos = [path for path in files if path.suffix.lower() in VIDEO_EXTENSIONS]

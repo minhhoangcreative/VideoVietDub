@@ -20,7 +20,7 @@ class ExportQuality:
         return f"Nghi ngờ thiếu lời Việt ở {len(self.silent_starts)} đoạn. Mốc {shown}{extra}. Xem Nhật ký."
 
 
-def _check_media(path, expected, *, video):
+def _check_media(path, expected, *, video, canvas=None):
     import av
 
     try:
@@ -28,7 +28,10 @@ def _check_media(path, expected, *, video):
             if not media.streams.audio or (video and not media.streams.video):
                 raise PipelineError(f"{path.name} thiếu luồng hình hoặc tiếng cần thiết.")
             duration = (media.duration or 0) / av.time_base
-            video_rate = media.streams.video[0].average_rate if video else None
+            video_stream = media.streams.video[0] if video else None
+            if canvas is not None and (video_stream.width, video_stream.height) != (canvas.width, canvas.height):
+                raise PipelineError(f"{path.name} không đúng kích thước khung đã chọn.")
+            video_rate = video_stream.average_rate if video_stream is not None else None
             tolerance = max(0.20, 2 / float(video_rate)) if video_rate else 0.20
             if duration <= 0 or abs(duration - expected) > tolerance:
                 raise PipelineError(
@@ -113,11 +116,11 @@ def _silent_dry_track(path, rate, cues, offset, cancel):
     return tuple(silence)
 
 
-def check_export(folder: Path, duration, video_offset, cancel=None, *, dry_audio=None):
+def check_export(folder: Path, duration, video_offset, cancel=None, *, dry_audio=None, canvas=None):
     check_cancel(cancel)
     _check_media(folder / "Tieng Viet.mp3", duration, video=False)
     video = folder / "Tieng Viet.mp4"
-    video_duration = _check_media(video, duration + video_offset, video=True)
+    video_duration = _check_media(video, duration + video_offset, video=True, canvas=canvas)
     cues = read_srt(folder / DUBBED_SRT, video_duration)
     mixed_silence = _silent_cues(video, cues, cancel)
     if dry_audio is not None:

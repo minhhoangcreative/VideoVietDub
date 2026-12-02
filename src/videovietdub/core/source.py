@@ -11,13 +11,13 @@ from videovietdub.core.config import RATE
 from videovietdub.core.ffmpeg import encode_media, ffmpeg
 from videovietdub.core.models import Project
 from videovietdub.core.youtube import download_video, youtube_url
-from videovietdub.runtime.errors import PipelineError
+from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.paths import data_dir
 
 LOG = logging.getLogger(__name__)
 
 
-def prepare_source(project, path, progress=None):
+def prepare_source(project, path, progress=None, *, cancel=None):
     """Normalises the download into source.mp4: H.264 + AAC, so the MP4 export can copy the video stream."""
     import av
 
@@ -75,6 +75,7 @@ def prepare_source(project, path, progress=None):
         progress,
         "source",
         "Đang chuẩn bị video gốc",
+        cancel,
     )
     with av.open(str(project.video)) as container:
         video = container.streams.video[0]
@@ -93,26 +94,36 @@ def prepare_source(project, path, progress=None):
         raise PipelineError("Không đọc được thời lượng video.")
 
 
-def create_project(source, is_local, progress, *, workspace=None):
-    """Downloads (or copies) the source video into a fresh project folder; removes the folder on failure."""
+def create_project(source, is_local, progress, *, workspace=None, project_id=None, initial_voice=None, cancel=None):
+    """Prepare and save a new source. A queue job can supply its persistent project ID."""
     origin = source if is_local else youtube_url(source)
-    folder = (workspace if workspace is not None else data_dir() / "projects") / uuid4().hex
+    if is_local and not Path(origin).is_file():
+        raise PipelineError(f"Không tìm thấy video gốc. Hãy kiểm tra đường dẫn.\n{origin}")
+    folder = (workspace if workspace is not None else data_dir() / "projects") / (project_id or uuid4().hex)
+    check_cancel(cancel)
     try:
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=project_id is not None)
     except OSError as error:
         raise PipelineError(
             f"Không tạo được dự án. Hãy kiểm tra thư mục làm việc trong Cài đặt.\n{folder.parent}"
         ) from error
     project = Project(folder, Path(origin).stem if is_local else "Video YouTube", origin)
+    if initial_voice is not None:
+        project.tts_provider, project.voice = initial_voice
     try:
         with tempfile.TemporaryDirectory(prefix="input-", dir=folder) as temporary:
             path = Path(origin)
             if not is_local:
-                path, project.title = download_video(origin, Path(temporary), progress)
-            prepare_source(project, path, progress)
+                path, project.title = download_video(origin, Path(temporary), progress, cancel=cancel)
+            check_cancel(cancel)
+            prepare_source(project, path, progress, cancel=cancel)
+        check_cancel(cancel)
         project.save()
     except Exception:
-        shutil.rmtree(folder, ignore_errors=True)
+        if project_id is None:
+            shutil.rmtree(folder, ignore_errors=True)
+        else:
+            project.video.unlink(missing_ok=True)
         raise
     return project
 

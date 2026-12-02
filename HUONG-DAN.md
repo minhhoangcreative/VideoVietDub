@@ -81,6 +81,13 @@ Mỗi cửa sổ giữ một dự án. Bấm **Cửa sổ mới** trên thanh ti
 - Với TranslateGemma, mọi cửa sổ dùng chung một máy chủ Ollama và một mô hình đã nạp, nên RAM không tăng theo số cửa sổ. Lần đầu chỉ một cửa sổ cài Ollama và tải mô hình; cửa sổ khác chờ xong rồi dùng lại. Máy chủ chỉ dừng khi cửa sổ cuối cùng đóng.
 - Cài đặt thư mục và giọng đọc được lưu chung cho mọi cửa sổ. Đổi ở cửa sổ nào thì cửa sổ đó áp dụng ngay; cửa sổ khác áp dụng khi bạn mở lại cửa sổ đó. Bấm **Nhật ký** ở thanh trên để xem lỗi gần nhất, nhật ký ứng dụng, VieNeu hoặc Ollama. Nhật ký ứng dụng ghi kèm số tiến trình để phân biệt cửa sổ.
 
+## Hàng đợi video
+
+1. Bấm **Hàng đợi** trên thanh trên. Dán mỗi link YouTube trên một dòng rồi bấm **Thêm link**, hoặc dùng **Thêm video trên máy…** để chọn nhiều tệp.
+2. Bấm **Chạy hàng đợi**. App nhập, chép lời và dịch từng video một. Mỗi video dừng ở **Chờ duyệt**. Bấm **Mở dự án** để xem bản dịch, chọn giọng và xuất. Khi đã có kết quả, hàng đợi hiện **Đã xuất**.
+3. **Tạm dừng sau mục này** giúp hoàn tất video hiện tại rồi dừng. **Hủy mục đang chạy** dừng video đó và chuyển tới mục tiếp theo. Nếu đóng hộp thoại đang chạy, app dừng tại bước có thể tiếp tục và lưu hàng đợi. Mở lại rồi bấm **Chạy hàng đợi** để tiếp tục. Nếu chưa lưu được nguồn thì app tải hoặc nhập lại video đó.
+4. Chọn mục lỗi rồi bấm **Chi tiết lỗi** để xem video và bước bị gián đoạn. Dùng **Thử lại mục** để đưa mục vào danh sách chờ. Các video khác vẫn tiếp tục xử lý.
+
 ## Thanh bên và các trang
 
 Thanh bên trái có năm bước **Nguồn video, Chép lời, Dịch, Duyệt và tạo giọng, Xuất tệp**. Bấm nút ở góc trái thanh trên để ẩn hoặc hiện menu. Mỗi bước là một trang; bấm vào bước để chuyển trang, hoặc dùng nút ◀ và ▶ ở cuối trang để đi lùi và tiến. Dưới mỗi tên bước là trạng thái: *Chưa bắt đầu*, *Đang chạy*, *Chờ bạn*, *Hoàn tất* hoặc *Cần xử lý*. Thanh dưới cùng của cửa sổ hiện công việc đang chạy, thanh tiến độ, thời gian đã chạy và nút **Hủy tác vụ**. Tiêu đề cửa sổ và dòng đầu trang cho biết dự án đang mở.
@@ -90,7 +97,7 @@ Trang **Duyệt và tạo giọng** chia đôi ngang: bảng lời thoại bên 
 ## Chỉnh mốc, SRT và kiểm tra đầu ra
 
 - Từ **Duyệt và tạo giọng**, chọn một hàng rồi dùng **Chỉnh đoạn** để gõ mốc như `04:48.7`, tách thành hai đoạn hoặc gộp với đoạn sau. Xem lại lời gốc và lời Việt trong hộp thoại trước khi lưu. Dùng **Hoàn tác thao tác đoạn** để khôi phục thao tác gần nhất trong phiên đang mở.
-- Dùng **Phụ đề SRT → Xuất SRT để sửa** để lấy bản theo mốc bản nháp. Sau khi sửa tệp UTF-8, dùng **Nhập lời Việt từ SRT**, kiểm tra các dòng được ghép và đánh dấu phần muốn áp dụng. Với mốc đã thay đổi trong SRT, chọn dòng và gán đoạn thủ công. Các mốc dự án được chỉnh qua **Chỉnh đoạn**.
+- Dùng **Phụ đề → Xuất SRT để sửa** để lấy bản theo mốc bản nháp. Sau khi sửa tệp UTF-8, dùng **Nhập lời Việt từ SRT**, kiểm tra các dòng được ghép và đánh dấu phần muốn áp dụng. Với mốc đã thay đổi trong SRT, chọn dòng và gán đoạn thủ công. Các mốc dự án được chỉnh qua **Chỉnh đoạn**.
 - Trong **Kiểm tra độ dài**, chọn dòng đỏ ghi **Cần rút gọn** rồi bấm **Gợi ý rút gọn**. So sánh hai câu, kiểm tra tên và số liệu, bấm **Nghe thử** để đo thời lượng bằng WAV. Chọn **Áp dụng** để dùng câu gợi ý hoặc **Giữ câu hiện tại**.
 - SRT thành phẩm dùng mốc giọng Việt thực tế trong MP4. Sau khi xuất, xem kết quả kiểm tra ngay trên trang **Xuất tệp**. Cảnh báo thiếu lời Việt có kèm mốc và chi tiết trong **Nhật ký**.
 
@@ -103,10 +110,22 @@ Trang **Duyệt và tạo giọng** chia đôi ngang: bảng lời thoại bên 
 - Trong **Xuất tệp → Âm thanh nền**, chọn **Dùng tệp nền riêng**, rồi đặt âm lượng lời Việt, nền và mức giảm nền khi có lời. **Nghe thử bản trộn** tạo một đoạn ngắn từ đoạn đang chọn hoặc đoạn có lời đầu tiên. MP3 và MP4 dùng cùng bản trộn.
 - **Tách nền từ video** là tùy chọn thử nghiệm trên CPU. App thông báo dung lượng tải model MDX-Net khoảng 67 MB và cho hủy trong lúc xử lý. Bản nền đã tách được dùng lại cho video của dự án. Nếu nền còn lẫn lời gốc, bạn có thể đổi sang tệp nền riêng hoặc **Chỉ lời Việt**. [Model phát hành cho Ultimate Vocal Remover](https://github.com/TRvlvr/model_repo/releases/tag/all_public_uvr_models) · [Nhóm phát triển UVR và ghi công MDX-Net](https://github.com/Anjok07/ultimatevocalremovergui#credits)
 
+## Khung hình và phụ đề gắn lên video
+
+- Trong **Xuất tệp → Khung hình và phụ đề**, chọn khung gốc hoặc 16:9, 9:16, 1:1. **Giữ đủ hình, thêm viền** giữ trọn hình. **Phủ kín khung, cắt giữa** lấp đầy và có thể cắt phần ở hai mép. Nét đứt trong khung xem trước đánh dấu vùng an toàn của chữ.
+- Bật **Gắn phụ đề Việt lên hình** để chỉnh vị trí trên hoặc dưới, cỡ chữ và nền tối. Thay đổi tỉ lệ khung hoặc gắn chữ sẽ mã hóa lại video. Giữ khung gốc với SRT rời sẽ sao chép luồng hình gốc.
+- Mỗi lần xuất tạo một thư mục kết quả riêng gồm MP4, MP3, SRT và **Bao cao kiem tra.txt**. SRT và chữ gắn lên hình dùng cùng mốc lời Việt, kể cả khi app đã nới đoạn vào khoảng lặng. Báo cáo liệt kê mốc nghi thiếu tiếng và mốc phải đọc ở tốc độ tối đa.
+
+## OCR phụ đề cứng tiếng Trung
+
+- Sau khi có lời Whisper, mở **Duyệt và tạo giọng → Phụ đề → Đọc phụ đề cứng tiếng Trung…**. Kéo chuột quanh vùng chữ, nhập khoảng thời gian, rồi chọn **Quét phụ đề**. Có thể chọn **Xem khung mốc đầu** để kiểm tra vị trí chữ tại một mốc khác.
+- App đối chiếu OCR với Whisper theo từng đoạn và đánh dấu chỗ khác. Bấm đúp ô chữ OCR để sửa, đánh dấu các đoạn đã kiểm tra rồi bấm **Dịch lại các đoạn đã chọn**. Các đoạn được thay quay về trạng thái chưa duyệt. Có thể hoàn tác qua **Chỉnh đoạn** trong phiên đang mở.
+- Đây là tính năng thử nghiệm cho chữ tiếng Trung nằm ngang. Nên khoanh sát chữ và tránh logo. Chữ trang trí hoặc phụ đề đổi nhiều lần trong một đoạn Whisper có thể cần chỉnh tay. Model PP-OCRv4 Mobile tải khoảng 16 MB lần đầu, lưu trong kho model đã chọn và đọc hình trên CPU. [Bản ONNX của RapidOCR](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml) · [Giấy phép model](https://github.com/RapidAI/RapidOCR/blob/main/python/MODEL_LICENSES.md)
+
 ## Cài đặt thư mục
 
 - **Thư mục làm việc** chứa video nguồn, bản nháp và âm thanh trung gian. Đổi thư mục sẽ áp dụng cho các dự án mới. Các dự án cũ vẫn xuất hiện trong **Mở dự án** và dùng thư mục hiện có của chúng.
-- **Thư mục xuất MP3/MP4** mặc định là **LongTiengViet-Ket-Qua** trên Desktop. Mỗi lần xuất tạo một thư mục con chứa ba tệp. Bạn có thể đổi nơi lưu bất cứ lúc nào trong **Cài đặt** khi ứng dụng đang rảnh.
+- **Thư mục xuất MP3/MP4** mặc định là **LongTiengViet-Ket-Qua** trên Desktop. Mỗi lần xuất tạo một thư mục con chứa MP4, MP3, SRT và báo cáo kiểm tra. Bạn có thể đổi nơi lưu bất cứ lúc nào trong **Cài đặt** khi ứng dụng đang rảnh.
 - **Thư mục model AI** cho phép chọn một ổ còn chỗ trống cho Whisper, M2M100, Piper, VieNeu và TranslateGemma. Trong **Cài đặt**, bấm **Chọn…** ở dòng này, lưu rồi đóng tất cả cửa sổ VideoVietDub và mở lại. **Dùng mặc định** khôi phục các đường dẫn mặc định cho những lần chạy tiếp theo.
 
 Các model đã tải vẫn nằm ở thư mục cũ. Để dùng lại, đóng VideoVietDub và chép các thư mục sau vào nơi mới trước khi mở ứng dụng.

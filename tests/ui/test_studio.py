@@ -645,7 +645,7 @@ def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeyp
     settled(qtbot, studio)
     assert studio.export_dir == target and studio.export_page.output_label.isVisibleTo(studio.export_page)
     assert studio.window.sidebar.items[StepId.EXPORT].state == StepState.DONE
-    assert studio.window.activity.status_label.text() == "Đã xuất MP3, MP4 và SRT"
+    assert studio.window.activity.status_label.text() == "Đã xuất MP3, MP4, SRT và báo cáo"
     # Editing after export returns the step rail to the review state.
     studio.review.editor.setPlainText("Sửa sau xuất")
     assert studio.stage == "review"

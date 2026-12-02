@@ -27,12 +27,16 @@ from videovietdub.core import (
     export_project,
 )
 from videovietdub.core.audio_models import SEPARATION_ASSET, SPEAKER_ASSET
+from videovietdub.core.batch import BatchStore
 from videovietdub.core.export import safe_title
 from videovietdub.core.glossary import missing_terms
 from videovietdub.core.models import Speaker
 from videovietdub.core.shortening import estimated_speed, shorten_text, trim_fillers
 from videovietdub.core.speech import resolve_voice, uses_online_voice
+from videovietdub.core.subtitle_ocr import OCR_ASSETS, scan_subtitles, translate_ocr_edits
 from videovietdub.core.subtitles import draft_cues, draft_matches, read_srt, write_srt
+from videovietdub.core.video_format import video_size
+from videovietdub.core.video_frames import preview_frame
 from videovietdub.runtime import APP_ROOT, PipelineError, data_dir, format_timestamp
 from videovietdub.settings import (
     FolderSettings,
@@ -44,6 +48,7 @@ from videovietdub.settings import (
 from videovietdub.tts import PROVIDERS
 from videovietdub.ui import audio_preview, prompts
 from videovietdub.ui.dialogs.audio_mix import AudioMixDialog
+from videovietdub.ui.dialogs.batch import BatchDialog
 from videovietdub.ui.dialogs.glossary import GlossaryDialog
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
@@ -52,7 +57,9 @@ from videovietdub.ui.dialogs.settings import SettingsDialog
 from videovietdub.ui.dialogs.shortening import ShorteningDialog
 from videovietdub.ui.dialogs.speakers import SpeakerDialog, SpeakerGroupsDialog
 from videovietdub.ui.dialogs.subtitle_import import SubtitleImportDialog
+from videovietdub.ui.dialogs.subtitle_ocr import SubtitleOCRDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
+from videovietdub.ui.dialogs.video_output import VideoOutputDialog
 from videovietdub.ui.mainwindow import MainWindow
 from videovietdub.ui.pages.export import ExportPage
 from videovietdub.ui.pages.review import ReviewPage
@@ -160,6 +167,7 @@ class Studio(QObject):
         review.undo_timeline_requested.connect(self.undo_timeline)
         review.export_draft_srt_requested.connect(self.export_draft_srt)
         review.import_srt_requested.connect(self.import_draft_srt)
+        review.ocr_requested.connect(self.open_ocr)
         review.review_mark_requested.connect(self.mark_reviewed)
         review.speakers_requested.connect(self.open_speaker_dialog)
         review.groups_requested.connect(self.find_speaker_groups)
@@ -177,6 +185,8 @@ class Studio(QObject):
         self.export_page.export_requested.connect(self.export)
         self.export_page.open_results_requested.connect(self.open_results)
         self.export_page.mix_requested.connect(self.open_audio_mix)
+        self.export_page.video_requested.connect(self.open_video_output)
+        window.header.batch_button.clicked.connect(self.open_batch)
         window.new_window_button.clicked.connect(self.open_new_window)
         window.recent_button.clicked.connect(self.open_recent)
         window.settings_button.clicked.connect(self.open_settings)
@@ -771,14 +781,22 @@ class Studio(QObject):
         self.set_translator(TRANSLATOR_KEYS[label])
 
     def confirm_downloads(self, translator):
-        """Asks before the one-time Ollama and model download. False means stop here."""
+        choice = self.choose_download_translator(translator)
+        if choice is None:
+            return False
+        if choice != translator:
+            self.set_translator(choice)
+        return True
+
+    def choose_download_translator(self, translator):
+        """Return the approved translator for this operation, or None if declined."""
         from videovietdub.core.translation import pending_downloads
 
         if translator != "gemma":
-            return True
+            return translator
         items = pending_downloads()
         if not items:
-            return True
+            return translator
         choice = prompts.ask_yes_no_cancel(
             self.window,
             "Tải TranslateGemma",
@@ -787,10 +805,8 @@ class Studio(QObject):
             + "\n\nCó: tải ngay.  Không: dùng M2M100 cho video này.  Hủy bỏ: không làm gì.",
         )
         if choice is None:
-            return False
-        if not choice:
-            self.set_translator("m2m100")
-        return True
+            return None
+        return translator if choice else "m2m100"
 
     # --- tasks ---------------------------------------------------------------------------------------
 
@@ -820,11 +836,20 @@ class Studio(QObject):
     def on_failed(self, label):
         self.current_callback = None
         stage = "preview" if self.operation == "preview" else self.stage
+        LOG.error(
+            "Stage %s | %s | %s",
+            stage,
+            self.window.activity.status_label.text(),
+            self.window.activity.detail_label.full_text(),
+        )
         self.show_progress(Progress(stage, "Thao tác bị gián đoạn", detail="Mở Nhật ký để xem chi tiết lỗi."), "error")
         self.show_error(label)
 
     def show_error(self, label):
         self.last_error = label
+        project = self.session.project
+        if project is not None:
+            LOG.error("Project %s | %s | %s", project.title, project.origin, label)
         prompts.error(QApplication.activeModalWidget() or self.window, label)
 
     def open_logs(self):
@@ -925,6 +950,10 @@ class Studio(QObject):
         else:
             self.show_review()
             self.show_page(StepId.REVIEW)
+        if project.last_export and (Path(project.last_export) / "Tieng Viet.mp4").is_file():
+            self.export_dir = Path(project.last_export)
+            self.export_page.show_output(self.export_dir)
+            self.refresh_steps()
         if notes:
             prompts.warning(self.window, "\n\n".join(notes))
 
@@ -990,11 +1019,50 @@ class Studio(QObject):
         project = dialog.selected_project()
         if project is None:
             return
+        self.open_saved_project(project)
+
+    def open_saved_project(self, project):
         if not self.session.claim(project):
             prompts.info(self.window, "Dự án này đang mở ở cửa sổ khác. Hãy dùng cửa sổ đó.")
             return
         self.window.activity.set_elapsed("")
         self.analyzed((project, "", []))
+
+    def open_batch(self):
+        if self.runner.busy:
+            return
+        self.store_edit()
+        if not self.session.save_now():
+            return
+        store = BatchStore()
+        try:
+            if not store.lock.acquire(blocking=False):
+                prompts.info(self.window, "Hàng đợi đang mở ở cửa sổ khác.")
+                return
+            jobs = store.load()
+            defaults = dict(
+                workspace=self.folders.workspace,
+                rapid=self.mode == "Nhanh",
+                translator=self.translator,
+                provider=self.provider_key,
+                voice=self.voice,
+            )
+            dialog = BatchDialog(store, jobs, defaults, self.choose_download_translator, self.window)
+            result = dialog.exec()
+        except (OSError, PipelineError) as error:
+            LOG.exception("Could not open batch")
+            self.show_error(f"Không mở được hàng đợi.\n{error}")
+            return
+        finally:
+            store.lock.release()
+        if result == QDialog.Accepted and dialog.project_file is not None:
+            try:
+                project = Project.load(dialog.project_file)
+            except (OSError, ValueError, PipelineError) as error:
+                LOG.exception("Could not open batch draft %s", dialog.project_file)
+                self.show_error(f"Không mở được dự án từ hàng đợi.\n{error}")
+            else:
+                self.open_saved_project(project)
 
     def open_settings(self):
         if self.runner.busy:
@@ -1022,6 +1090,117 @@ class Studio(QObject):
         self.folders = settings
         if settings.models != previous.models:
             prompts.info(self.window, "Đã lưu. Hãy đóng tất cả cửa sổ VideoVietDub rồi mở lại để đổi nơi lưu model AI.")
+
+    def open_export_preview(self, project, done):
+        part = self.session.segment(self.selected)
+        stamp = (part.start + part.end) / 2 if part else 0.0
+
+        def task(progress, cancel):
+            progress(Progress("preview", "Đang đọc khung hình", detail=format_timestamp(stamp)))
+            return preview_frame(project.video, stamp, cancel), video_size(project.video), stamp
+
+        self.run_task(task, done, "preview", cancellable=True)
+
+    def open_video_output(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+
+        def ready(result):
+            image, source_size, _stamp = result
+            part = self.session.segment(self.selected)
+            sample = (part.vietnamese or "").strip() if part else ""
+            if not sample:
+                sample = next((item.vietnamese for item in project.segments if (item.vietnamese or "").strip()), "")
+            dialog = VideoOutputDialog(
+                project.video_output, image, source_size, sample or "Phụ đề tiếng Việt", self.window
+            )
+            self.show_progress(Progress("preview", "Đã chuẩn bị khung xem trước"), "idle")
+            if dialog.exec() == QDialog.Accepted and project.video_output != dialog.options:
+                project.video_output = dialog.options
+                self.session.request_save()
+                self.export_dir = None
+                self.export_page.clear_output()
+                self.refresh_summaries()
+                self.refresh_steps()
+
+        self.open_export_preview(project, ready)
+
+    def open_ocr(self):
+        project = self.session.project
+        if project is None or not project.segments or self.runner.busy:
+            return
+
+        def ready(result):
+            image, source_size, stamp = result
+            dialog = SubtitleOCRDialog(project, image, source_size, stamp, self.window)
+            dialog.scan_requested.connect(lambda area, low, high: self.scan_ocr(dialog, project, area, low, high))
+            dialog.apply_requested.connect(lambda edits: self.apply_ocr(dialog, project, edits))
+            dialog.preview_requested.connect(lambda time: self.preview_ocr_frame(dialog, project, time))
+            self.runner.progress.connect(dialog.show_progress)
+            self.show_progress(Progress("preview", "Đã mở vùng đọc phụ đề"), "idle")
+            self.open_task_dialog(dialog)
+
+        self.open_export_preview(project, ready)
+
+    def preview_ocr_frame(self, dialog, project, stamp):
+        def task(progress, cancel):
+            progress(Progress("preview", "Đang đọc khung hình", detail=format_timestamp(stamp)))
+            return preview_frame(project.video, stamp, cancel)
+
+        def done(result):
+            dialog.display_frame(result, stamp)
+            self.show_progress(Progress("preview", "Đã mở khung tại " + format_timestamp(stamp)), "idle")
+
+        self.run_task(task, done, "preview", cancellable=True)
+
+    def scan_ocr(self, dialog, project, area, start, end):
+        missing = [asset for asset in OCR_ASSETS if not asset.ready(verify=True)]
+        if missing:
+            size = sum(asset.size for asset in missing) / 1_000_000
+            if not prompts.ask_ok_cancel(
+                dialog,
+                f"Lần đầu cần tải khoảng {size:.0f} MB model OCR vào kho model AI. Đọc phụ đề trên CPU. Tải ngay?",
+                title="Tải model OCR",
+            ):
+                return
+
+        def task(progress, cancel):
+            return scan_subtitles(project, area, start, end, progress, cancel, download=bool(missing))
+
+        def done(results):
+            dialog.display_results(results)
+            self.show_progress(Progress("preview", "Đã đọc phụ đề cứng"), "idle")
+
+        self.run_task(task, done, "preview", cancellable=True)
+
+    def apply_ocr(self, dialog, project, edits):
+        translator = self.choose_download_translator(self.translator)
+        if translator is None:
+            return
+        selection = min(edits)
+
+        def task(progress, cancel):
+            def report(update):
+                progress(replace(update, stage="preview"))
+
+            return translate_ocr_edits(project, edits, report, cancel, translator=translator)
+
+        def done(result):
+            changes, notes = result
+            self.session.apply_segment_edits(changes, selected=selection)
+            self.session.save_now()
+            dialog.accept()
+            self.show_progress(
+                Progress(
+                    "preview", f"Đã cập nhật và dịch lại {len(changes)} đoạn từ OCR", detail="Mở bản nháp để duyệt."
+                ),
+                "idle",
+            )
+            if notes:
+                prompts.warning(self.window, "\n\n".join(notes))
+
+        self.run_task(task, done, "preview", cancellable=True)
 
     def open_audio_mix(self):
         from videovietdub.core.audio_mix import preview_mix
@@ -1369,9 +1548,15 @@ class Studio(QObject):
             if project.audio_mix.mode != "voice"
             else "Bản xuất sẽ dùng lời Việt."
         )
+        image = (
+            "Video sẽ được mã hóa lại theo tùy chọn khung hình và phụ đề."
+            if project.video_output.reencode
+            else "Luồng hình gốc sẽ được sao chép."
+        )
         if not prompts.ask_ok_cancel(
             self.window,
-            f"Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4 và SRT?\n\n{details} {soundtrack}\n\nLưu vào\n{folder}",
+            "Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4, SRT và báo cáo kiểm tra?\n\n"
+            f"{details} {soundtrack}\n{image}\n\nLưu vào\n{folder}",
             title="Chốt bản dịch",
         ):
             return
@@ -1396,11 +1581,13 @@ class Studio(QObject):
 
         def done(result):
             self.export_dir, fast = result
+            project.last_export = str(self.export_dir)
+            self.session.save_now()
             self.set_segment_timings(timings)
             self.clips_ready = True
             self.refresh_steps()
             self.show_progress(
-                Progress("export", "Đã xuất MP3, MP4 và SRT", 1, "Các tệp nằm trong thư mục kết quả."),
+                Progress("export", "Đã xuất MP3, MP4, SRT và báo cáo", 1, "Các tệp nằm trong thư mục kết quả."),
                 "done",
             )
             self.export_page.show_output(self.export_dir, quality[0] if quality else None)

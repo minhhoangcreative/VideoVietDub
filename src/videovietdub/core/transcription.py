@@ -6,6 +6,7 @@ import logging
 from videovietdub.core.config import THREADS, WHISPER_BASE_MODEL, WHISPER_MODEL
 from videovietdub.core.models import Progress, Segment
 from videovietdub.runtime.errors import PipelineError, check_cancel
+from videovietdub.runtime.formatting import format_timestamp
 from videovietdub.runtime.models import model_files
 
 LOG = logging.getLogger(__name__)
@@ -44,7 +45,10 @@ def transcribe(project, progress, *, rapid=False, cancel=None):
         position = max(position, end)
         progress(
             Progress(
-                "transcribe", "Đang chép lời video", position / project.duration, f"{len(transcript)} đoạn đã nhận diện"
+                "transcribe",
+                "Đang chép lời video",
+                position / project.duration,
+                f"{len(transcript)} đoạn đã nhận diện · {format_timestamp(position)}",
             )
         )
     if not transcript:
