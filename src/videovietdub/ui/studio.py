@@ -9,9 +9,10 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryFile
+from uuid import uuid4
 
 from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QApplication, QDialog
 
 from videovietdub.core import (
     MAX_TEMPO,
@@ -25,8 +26,12 @@ from videovietdub.core import (
     effective_speed,
     export_project,
 )
+from videovietdub.core.audio_models import SEPARATION_ASSET, SPEAKER_ASSET
 from videovietdub.core.export import safe_title
+from videovietdub.core.glossary import missing_terms
+from videovietdub.core.models import Speaker
 from videovietdub.core.shortening import estimated_speed, shorten_text, trim_fillers
+from videovietdub.core.speech import resolve_voice, uses_online_voice
 from videovietdub.core.subtitles import draft_cues, draft_matches, read_srt, write_srt
 from videovietdub.runtime import APP_ROOT, PipelineError, data_dir, format_timestamp
 from videovietdub.settings import (
@@ -38,11 +43,14 @@ from videovietdub.settings import (
 )
 from videovietdub.tts import PROVIDERS
 from videovietdub.ui import audio_preview, prompts
+from videovietdub.ui.dialogs.audio_mix import AudioMixDialog
+from videovietdub.ui.dialogs.glossary import GlossaryDialog
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
 from videovietdub.ui.dialogs.segment_edit import SegmentEditDialog
 from videovietdub.ui.dialogs.settings import SettingsDialog
 from videovietdub.ui.dialogs.shortening import ShorteningDialog
+from videovietdub.ui.dialogs.speakers import SpeakerDialog, SpeakerGroupsDialog
 from videovietdub.ui.dialogs.subtitle_import import SubtitleImportDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
 from videovietdub.ui.mainwindow import MainWindow
@@ -79,6 +87,7 @@ class Studio(QObject):
         self.session.previews = data_dir() / "speech-previews" / str(os.getpid())
         self.folders = FolderSettings.load()
         self.timing_report = None
+        self.task_dialog = None
         self.segment_timings = {}
         self.last_error = ""
         self.selected = None
@@ -151,6 +160,9 @@ class Studio(QObject):
         review.undo_timeline_requested.connect(self.undo_timeline)
         review.export_draft_srt_requested.connect(self.export_draft_srt)
         review.import_srt_requested.connect(self.import_draft_srt)
+        review.review_mark_requested.connect(self.mark_reviewed)
+        review.speakers_requested.connect(self.open_speaker_dialog)
+        review.groups_requested.connect(self.find_speaker_groups)
         voice = self.voice_controls
         voice.provider_changed.connect(self.change_provider)
         voice.voice_changed.connect(self.change_voice)
@@ -159,10 +171,12 @@ class Studio(QObject):
         voice.load_voices_requested.connect(self.load_provider_voices)
         voice.sample_requested.connect(lambda: self.play_voice(sample=True))
         voice.timing_requested.connect(self.check_timing)
+        voice.glossary_requested.connect(self.edit_glossary)
         voice.part_voice_requested.connect(self.play_voice)
         voice.regenerate_requested.connect(lambda: self.play_voice(regenerate=True))
         self.export_page.export_requested.connect(self.export)
         self.export_page.open_results_requested.connect(self.open_results)
+        self.export_page.mix_requested.connect(self.open_audio_mix)
         window.new_window_button.clicked.connect(self.open_new_window)
         window.recent_button.clicked.connect(self.open_recent)
         window.settings_button.clicked.connect(self.open_settings)
@@ -188,22 +202,58 @@ class Studio(QObject):
 
     def controls(self):
         busy = self.runner.busy
+        project = self.session.project
+        part = self.session.segment(self.selected)
+        selected_ready = self.segment_voice_ready(project, part) if part is not None else None
+        all_ready = (
+            all(
+                self.segment_voice_ready(project, segment)
+                for segment in project.segments
+                if (segment.vietnamese or "").strip()
+            )
+            if project is not None
+            else None
+        )
         self.state = UiState(
             busy=busy,
-            project=self.session.project,
+            project=project,
             selected=self.selected,
             voice_ready=self.voice_ready(),
             provider_loaded=self.provider_key in self.voice_catalog,
             cancel_available=self.runner.can_cancel,
+            segment_voice_ready=selected_ready,
+            all_voices_ready=all_ready,
         )
         for page in self.pages:
             page.set_context(self.state)
         self.review.set_timeline_actions(self.session.can_undo_segments)
+        self.show_part_context(project, part)
         self.window.set_enabled(not busy)
         self.window.activity.apply_state(self.state)
 
     def voice_ready(self):
         return bool(self.voice and self.voice in self.voice_controls.voice_ids)
+
+    def segment_voice_ready(self, project, part):
+        key, voice = resolve_voice(project, part)
+        if (key, voice) == (self.provider_key, self.voice):
+            return self.voice_ready()
+        voices = self.voice_catalog.get(key)
+        return key in PROVIDERS and bool(voice) and (voices is None or any(item.id == voice for item in voices))
+
+    def show_part_context(self, project, part):
+        details = []
+        if part is not None:
+            speaker = project.speakers.get(part.speaker_id)
+            if project.speakers or part.voice:
+                engine, voice = resolve_voice(project, part)
+                catalog = self.voice_catalog.get(engine, ())
+                title = next((item.name for item in catalog if item.id == voice), voice or "Chưa chọn giọng")
+                details.append(f"{speaker.name if speaker else 'Chưa gán người nói'} · {title}")
+            missing = missing_terms(project.glossary, part.original, part.vietnamese)
+            if missing:
+                details.append("Thuật ngữ cần rà: " + ", ".join(missing))
+        self.review.set_part_context("  |  ".join(details))
 
     def show_page(self, step_id):
         self.refresh_summaries()
@@ -369,6 +419,138 @@ class Studio(QObject):
             self.session.apply_segment_edits([(index, dialog.replaced_count, dialog.replacement)], selected=index)
         dialog.deleteLater()
 
+    def mark_reviewed(self):
+        part = self.session.segment(self.selected)
+        if self.runner.busy or part is None or part.vietnamese is None:
+            return
+        part.reviewed = not part.reviewed
+        self.session.request_save()
+        self.controls()
+
+    def edit_glossary(self):
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        self.store_edit()
+        dialog = GlossaryDialog(project, self.selected, self.window)
+        if dialog.exec() == QDialog.Accepted:
+            changed_rules = (project.glossary, project.address_style) != (dialog.entries, dialog.address_style)
+            project.glossary, project.address_style = dialog.entries, dialog.address_style
+            edits = [
+                (index, 1, (replace(project.segments[index], vietnamese=text, reviewed=True),))
+                for index, text in sorted(dialog.changes.items())
+            ]
+            self.session.apply_segment_edits(edits, selected=self.selected or 0)
+            if changed_rules:
+                self.invalidate_voice_settings()
+        dialog.deleteLater()
+
+    def invalidate_voice_settings(self):
+        self.segment_timings.clear()
+        self.close_timing_report()
+        self.clips_ready = False
+        self.review_confirmed = False
+        self.session.request_save()
+        self.refresh_summaries()
+        self.refresh_steps()
+        self.refresh_part_speed()
+        self.controls()
+
+    def open_task_dialog(self, dialog):
+        def closed(_result):
+            if self.task_dialog is dialog:
+                self.task_dialog = None
+            dialog.deleteLater()
+
+        self.task_dialog = dialog
+        self.runner.busyChanged.connect(dialog.set_busy)
+        dialog.cancel_requested.connect(self.cancel_task)
+        dialog.finished.connect(closed)
+        dialog.open()
+
+    def open_speaker_dialog(self):
+        project = self.session.project
+        row = self.selected
+        part = self.session.segment(row)
+        if part is None or self.runner.busy:
+            return
+        self.store_edit()
+        dialog = SpeakerDialog(project, part, self.voice_catalog, self.window)
+
+        def load(key):
+            if self.runner.busy or key not in PROVIDERS:
+                return
+            engine = PROVIDERS[key]
+
+            def task(progress, cancel):
+                return engine.voices(lambda detail: progress(Progress("preview", detail)), cancel)
+
+            def done(voices):
+                self.voice_catalog[key] = voices
+                if self.task_dialog is dialog:
+                    dialog.set_catalog(key, voices)
+                self.show_progress(Progress("preview", "Đã nạp danh sách giọng"), "idle")
+
+            self.run_task(task, done, "preview", cancellable=True, hint=VOICE_HINT)
+
+        def apply():
+            changed_roster = project.speakers != dialog.speakers
+            project.speakers = dialog.speakers
+            replacement = replace(
+                part, speaker_id=dialog.speaker_id, voice_provider=dialog.voice_provider, voice=dialog.voice
+            )
+            self.session.apply_segment_edits([(row, 1, (replacement,))], selected=row)
+            if changed_roster:
+                self.invalidate_voice_settings()
+
+        dialog.load_requested.connect(load)
+        dialog.accepted.connect(apply)
+        self.open_task_dialog(dialog)
+
+    def allow_audio_model(self, asset, title, parent):
+        return asset.ready() or prompts.ask_ok_cancel(
+            parent,
+            f"Lần đầu cần tải model khoảng {asset.size_mb} vào kho model AI. Tiếp tục?",
+            title=title,
+        )
+
+    def find_speaker_groups(self):
+        from videovietdub.core.speaker_detection import suggest_speakers
+
+        project = self.session.project
+        if project is None or not project.segments or self.runner.busy:
+            return
+        if not self.allow_audio_model(SPEAKER_ASSET, "Gợi ý nhóm người nói", self.window):
+            return
+
+        def task(progress, cancel):
+            return suggest_speakers(project, progress, cancel, download=True)
+
+        def done(groups):
+            self.show_progress(Progress("preview", "Đã thử phân nhóm người nói"), "idle")
+            if not groups:
+                prompts.info(self.window, "Chưa tìm được nhóm rõ ràng. Bạn có thể gán người nói bằng tay.")
+                return
+            dialog = SpeakerGroupsDialog(project, groups, self.window)
+            if dialog.exec() == QDialog.Accepted:
+                names = {speaker.name.casefold(): speaker.id for speaker in project.speakers.values()}
+                edits = []
+                for label, rows in dialog.assignments:
+                    key = names.get(label.casefold())
+                    if key is None:
+                        key = uuid4().hex
+                        names[label.casefold()] = key
+                        project.speakers[key] = Speaker(key, label)
+                    for row in rows:
+                        part = project.segments[row]
+                        if not part.speaker_id:
+                            edits.append((row, 1, (replace(part, speaker_id=key),)))
+                self.session.apply_segment_edits(sorted(edits), selected=self.selected or 0)
+                self.session.request_save()
+            dialog.deleteLater()
+
+        self.run_task(task, done, "preview", cancellable=True)
+
     def undo_timeline(self):
         if self.runner.busy or not self.session.can_undo_segments:
             return
@@ -420,7 +602,7 @@ class Studio(QObject):
             if dialog.exec() == QDialog.Accepted:
                 changes = dialog.changes()
                 edits = [
-                    (index, 1, (replace(project.segments[index], vietnamese=text),))
+                    (index, 1, (replace(project.segments[index], vietnamese=text, reviewed=True),))
                     for index, text in sorted(changes.items())
                 ]
                 self.session.apply_segment_edits(edits, selected=self.selected if self.selected is not None else 0)
@@ -643,7 +825,7 @@ class Studio(QObject):
 
     def show_error(self, label):
         self.last_error = label
-        prompts.error(self.window, label)
+        prompts.error(QApplication.activeModalWidget() or self.window, label)
 
     def open_logs(self):
         LogDialog(self.last_error, self.window).exec()
@@ -841,6 +1023,91 @@ class Studio(QObject):
         if settings.models != previous.models:
             prompts.info(self.window, "Đã lưu. Hãy đóng tất cả cửa sổ VideoVietDub rồi mở lại để đổi nơi lưu model AI.")
 
+    def open_audio_mix(self):
+        from videovietdub.core.audio_mix import preview_mix
+        from videovietdub.core.separation import separate_background, separated_background
+
+        project = self.session.project
+        if project is None or self.runner.busy:
+            return
+        self.store_edit()
+        candidates = [self.selected] if self.selected is not None else []
+        candidates.extend(index for index in range(len(project.segments)) if index != self.selected)
+        index = next(
+            (
+                row
+                for row in candidates
+                if (project.segments[row].vietnamese or "").strip()
+                and self.segment_voice_ready(project, project.segments[row])
+            ),
+            None,
+        )
+        dialog = AudioMixDialog(project, index is not None, self.window)
+
+        def preview(settings):
+            if self.runner.busy or index is None:
+                return
+            part = project.segments[index]
+            if uses_online_voice(project, part) and not prompts.ask_ok_cancel(
+                dialog,
+                "Đoạn này dùng Microsoft Edge TTS. Gửi lời Việt của đoạn để tạo bản nghe thử?",
+                title="Nghe thử bản trộn",
+            ):
+                return
+            audio_preview.stop()
+            sample = replace(project, audio_mix=settings)
+
+            def task(progress, cancel):
+                def report(update):
+                    progress(replace(update, stage="preview"))
+
+                return preview_mix(sample, index, report, cancel, timing=self.segment_timings.get(index))
+
+            def done(result):
+                if self.task_dialog is dialog:
+                    path, timing = result
+                    audio_preview.play(path)
+                    dialog.note.setText(timing.error or "Đang phát đoạn thử với các mức âm lượng đã chọn.")
+                self.show_progress(Progress("preview", "Đã tạo đoạn nghe thử bản trộn"), "idle")
+
+            self.run_task(task, done, "preview", cancellable=True, hint=VOICE_HINT)
+
+        def separate():
+            if self.runner.busy:
+                return
+            try:
+                cached = separated_background(project).is_file()
+            except OSError as error:
+                self.show_error(f"Không đọc được video nguồn.\n{error}")
+                return
+            if not cached and not self.allow_audio_model(SEPARATION_ASSET, "Tách nền", dialog):
+                return
+
+            def task(progress, cancel):
+                return separate_background(project, progress, cancel, download=True)
+
+            def done(_result):
+                if self.task_dialog is dialog:
+                    dialog.refresh()
+                self.show_progress(Progress("preview", "Đã chuẩn bị nền tách từ video"), "idle")
+
+            self.run_task(task, done, "preview", cancellable=True)
+
+        def apply():
+            if project.audio_mix != dialog.mix:
+                project.audio_mix = dialog.mix
+                self.session.request_save()
+                self.export_dir = None
+                self.export_page.clear_output()
+                self.refresh_summaries()
+                self.refresh_steps()
+
+        self.runner.progress.connect(dialog.show_progress)
+        dialog.preview_requested.connect(preview)
+        dialog.separate_requested.connect(separate)
+        dialog.accepted.connect(apply)
+        self.open_task_dialog(dialog)
+
     def open_results(self):
         folder = self.export_dir if self.export_dir is not None and self.export_dir.is_dir() else self.folders.output
         try:
@@ -949,7 +1216,7 @@ class Studio(QObject):
         project = self.session.project
         if project is None or self.runner.busy:
             return
-        if PROVIDERS[project.provider_key].online and not prompts.ask_ok_cancel(
+        if uses_online_voice(project) and not prompts.ask_ok_cancel(
             self.window,
             "Kiểm tra độ dài",
             "Ứng dụng sẽ dùng Microsoft Edge TTS để tạo âm thanh cho các câu chưa có trong bộ nhớ đệm. "
@@ -1021,7 +1288,7 @@ class Studio(QObject):
         from videovietdub.core.timeline import preview_segment
 
         dialog = ShorteningDialog(text, candidate, timing, self.window)
-        shortened = replace(part, vietnamese=candidate)
+        shortened = replace(part, vietnamese=candidate, reviewed=True)
         measured_timing = None
         active = True
         self.runner.busyChanged.connect(dialog.set_busy)
@@ -1029,7 +1296,7 @@ class Studio(QObject):
         def preview():
             if self.runner.busy:
                 return
-            if PROVIDERS[project.provider_key].online and not prompts.ask_ok_cancel(
+            if uses_online_voice(project, shortened) and not prompts.ask_ok_cancel(
                 dialog, "Gửi câu gợi ý tới Microsoft Edge TTS để tạo bản nghe thử?", title="Nghe thử"
             ):
                 return
@@ -1094,18 +1361,25 @@ class Studio(QObject):
         folder = self.folders.output
         details = (
             "Văn bản sẽ được gửi tới dịch vụ giọng đọc Microsoft Edge."
-            if PROVIDERS[project.provider_key].online
+            if uses_online_voice(project)
             else "Giọng được tạo trên máy. Lần đầu có thể cần tải mô hình."
+        )
+        soundtrack = (
+            "Bản xuất sẽ trộn lời Việt với nền đã chọn."
+            if project.audio_mix.mode != "voice"
+            else "Bản xuất sẽ dùng lời Việt."
         )
         if not prompts.ask_ok_cancel(
             self.window,
-            f"Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4 và SRT?\n\n{details} "
-            f"MP4 dùng âm thanh tiếng Việt thay cho âm thanh gốc.\n\nLưu vào\n{folder}",
+            f"Dùng bản tiếng Việt đang hiển thị để tạo MP3, MP4 và SRT?\n\n{details} {soundtrack}\n\nLưu vào\n{folder}",
             title="Chốt bản dịch",
         ):
             return
         # Confirming the translation for export is what marks the review step as complete.
         self.review_confirmed = True
+        for part in project.segments:
+            if part.vietnamese is not None:
+                part.reviewed = True
         self.refresh_steps()
         timings, quality = [], []
 

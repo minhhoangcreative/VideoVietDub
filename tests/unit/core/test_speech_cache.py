@@ -10,8 +10,9 @@ from videovietdub.tts.base import TTSProvider
 def test_speech_clip_is_named_after_text_voice_and_provider(sample_project, fake_provider):
     part = sample_project.segments[0]
     part.vietnamese = "  Xin chào  "
-    path, text, start = speech_clip(sample_project, part)
-    assert text == "Xin chào" and start == 0.0
+    clip = speech_clip(sample_project, part)
+    path = clip.path
+    assert clip.text == "Xin chào" and clip.start == 0.0
     assert path.parent == sample_project.folder / "speech"
     assert path.name == f"{speech_key(sample_project, part)}.wav"
     part.vietnamese = "Tạm biệt"

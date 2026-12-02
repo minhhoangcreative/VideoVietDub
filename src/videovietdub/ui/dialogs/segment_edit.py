@@ -58,6 +58,12 @@ class SegmentEditDialog(QDialog):
         else:
             original = "\n".join(part.original for part in (self.first, self.second) if part.original)
             vietnamese = "\n".join(part.vietnamese for part in (self.first, self.second) if part.vietnamese)
+            first_voice = (self.first.speaker_id, self.first.voice_provider, self.first.voice)
+            next_voice = (self.second.speaker_id, self.second.voice_provider, self.second.voice)
+            if first_voice != next_voice:
+                note = widgets.muted_label("Đoạn gộp dùng người nói và giọng của đoạn đầu.")
+                note.setWordWrap(True)
+                self.fields.addRow(note)
             if (self.first.vietnamese is None) != (self.second.vietnamese is None):
                 tip = widgets.muted_label("Một đoạn còn thiếu lời Việt. Hãy kiểm tra cả hai câu trước khi lưu.")
                 tip.setWordWrap(True)

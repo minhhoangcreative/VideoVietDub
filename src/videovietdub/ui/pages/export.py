@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout
 
 from videovietdub.core import Project, effective_speed, format_speed
 from videovietdub.ui import widgets
+from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.pages.base import StepPage
 from videovietdub.ui.state import StepId, UiState
 
@@ -16,12 +16,13 @@ NO_PROJECT = "Chưa có bản dịch để xuất."
 class ExportPage(StepPage):
     export_requested = Signal()
     open_results_requested = Signal()
+    mix_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(
             StepId.EXPORT,
             "download",
-            "MP3 chứa lời đọc theo mốc thời gian của video. MP4 giữ hình và thay toàn bộ âm thanh gốc.",
+            "Xuất video, âm thanh lồng tiếng và SRT đồng bộ.",
         )
         self.summary = widgets.summary_box()
         self.summary_title = widgets.section_title(NO_PROJECT)
@@ -43,12 +44,14 @@ class ExportPage(StepPage):
         self.content_layout.addWidget(self.quality)
         self.content_layout.addStretch(1)
 
-        row = QHBoxLayout()
-        row.addStretch(1)
+        row = FlowLayout()
         self.open_button = widgets.button("Mở kết quả", "folder-open")
         self.open_button.clicked.connect(self.open_results_requested)
         self.export_button = widgets.button("Chốt bản dịch và xuất…", "download", kind="primary")
         self.export_button.clicked.connect(self.export_requested)
+        self.audio_button = widgets.button("Âm thanh nền", "music")
+        self.audio_button.clicked.connect(self.mix_requested)
+        row.addWidget(self.audio_button)
         row.addWidget(self.open_button)
         row.addWidget(self.export_button)
         self.content_layout.addLayout(row)
@@ -61,11 +64,13 @@ class ExportPage(StepPage):
         segments = project.segments
         done = sum(1 for part in segments if part.vietnamese is not None and part.vietnamese.strip())
         skipped = sum(1 for part in segments if part.vietnamese is not None and not part.vietnamese.strip())
+        source = {"voice": "Chỉ lời Việt", "track": "Tệp nền riêng", "separate": "Nền tách từ video"}
+        background = source.get(project.audio_mix.mode, project.audio_mix.mode)
         self.summary_title.setText(project.title)
         self.summary_detail.setText(
             f"{done} đoạn sẽ được đọc · {skipped} đoạn bỏ qua\n"
             f"Bộ tạo giọng: {provider_label} · Giọng: {project.voice} · "
-            f"Tốc độ dự án: {format_speed(effective_speed(project))}"
+            f"Tốc độ dự án: {format_speed(effective_speed(project))}\nÂm thanh: {background}"
         )
 
     def show_output(self, path, quality=None):
@@ -84,3 +89,4 @@ class ExportPage(StepPage):
     def apply_state(self, state: UiState):
         super().apply_state(state)
         self.export_button.setEnabled(state.dub_ready)
+        self.audio_button.setEnabled(state.project is not None and not state.busy)

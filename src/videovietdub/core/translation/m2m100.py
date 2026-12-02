@@ -7,6 +7,7 @@ import json
 import logging
 
 from videovietdub.core.config import LANGUAGE_ALIASES, THREADS, TRANSLATION_MODEL
+from videovietdub.core.glossary import apply_terms
 from videovietdub.core.models import Progress
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.models import model_files
@@ -54,7 +55,7 @@ def translate_pending(project, pending, progress, *, rapid=False, cancel=None):
         for part, result in zip(batch, results, strict=True):
             translated = tokenizer.decode(result.hypotheses[0][1:]).strip()
             if translated:
-                part.vietnamese = translated
+                part.vietnamese = apply_terms(project.glossary, part.original, translated)
         project.save()
         done = offset + len(batch)
         progress(

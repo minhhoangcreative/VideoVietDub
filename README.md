@@ -22,7 +22,8 @@ cd VideoVietDub
 2. Kiểm tra lời gốc và sửa bản dịch tiếng Việt theo từng đoạn. Ứng dụng tự lưu bản nháp.
 3. Chọn giọng, nghe mẫu và chỉnh tốc độ đọc cho cả dự án hoặc từng đoạn, tối đa **2×**.
 4. Dùng **Chỉnh đoạn** để đổi mốc, tách, gộp hoặc hoàn tác. **Phụ đề SRT** có lệnh xuất bản nháp và nhập lại lời Việt. Mở **Kiểm tra độ dài** để xem các dòng báo đỏ và yêu cầu **Gợi ý rút gọn**.
-5. Bấm **Chốt bản dịch và xuất…**, rồi mở thư mục kết quả để lấy MP3, MP4 và SRT theo mốc giọng lồng. Bạn có thể chọn thư mục làm việc, thư mục xuất và thư mục model AI trong **Cài đặt**.
+5. Dùng **Thuật ngữ** để giữ cách viết và cách đọc riêng. Dùng **Người nói** để gán giọng dựng sẵn theo nhân vật hoặc theo đoạn.
+6. Ở **Xuất tệp**, chọn **Âm thanh nền** nếu cần trộn nền. Bấm **Chốt bản dịch và xuất…** để lấy MP3, MP4 và SRT theo mốc giọng lồng. Bạn có thể chọn thư mục làm việc, thư mục xuất và thư mục model AI trong **Cài đặt**.
 
 ## Nhận diện, dịch và tạo giọng
 

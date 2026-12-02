@@ -531,6 +531,38 @@ def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, q
     assert not studio.close_timing_report()
 
 
+def test_speaker_dialog_assigns_actor_and_segment_voice(studio, ready_project):
+    studio.analyzed((ready_project, "", []))
+    studio.review.assign_speaker_action.trigger()
+    dialog = studio.task_dialog
+    dialog.add_speaker()
+    dialog.name.setText("Người dẫn")
+    dialog.person_voice.provider.setCurrentIndex(dialog.person_voice.provider.findData("edge"))
+    dialog.person_voice.voice.setCurrentIndex(dialog.person_voice.voice.findData("Nam Minh"))
+    dialog.part_voice.provider.setCurrentIndex(dialog.part_voice.provider.findData("piper"))
+    dialog.save_button.click()
+    first = ready_project.segments[0]
+    assert ready_project.speakers[first.speaker_id].voice == "Nam Minh"
+    assert first.voice_provider == "piper"
+    assert studio.review.part_context.text() == "Người dẫn · VAIS 1000"
+    assert studio.review.voice.part_voice_button.isEnabled()
+
+
+def test_audio_mix_dialog_saves_only_on_acceptance(studio, ready_project, tmp_path):
+    studio.analyzed((ready_project, "", []))
+    studio.export_page.audio_button.click()
+    dialog = studio.task_dialog
+    dialog.mode.setCurrentIndex(dialog.mode.findData("track"))
+    track = tmp_path / "my-track.wav"
+    track.touch()
+    dialog.track.setText(str(track))
+    dialog.background_db.setValue(-11)
+    assert ready_project.audio_mix.mode == "voice"
+    dialog.save_button.click()
+    assert ready_project.audio_mix.mode == "track" and ready_project.audio_mix.background_db == -11
+    assert "Tệp nền riêng" in studio.export_page.summary_detail.text()
+
+
 def test_draft_srt_roundtrip_is_reviewed_on_import(studio, ready_project, qtbot, monkeypatch, tmp_path):
     studio.analyzed((ready_project, "", []))
     path = tmp_path / "draft.srt"

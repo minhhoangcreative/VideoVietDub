@@ -23,6 +23,7 @@ class VoiceControls(QWidget):
     timing_requested = Signal()
     part_voice_requested = Signal()
     regenerate_requested = Signal()
+    glossary_requested = Signal()
 
     def __init__(self, title, parent=None):
         super().__init__(parent)
@@ -39,6 +40,9 @@ class VoiceControls(QWidget):
         self.timing_button.clicked.connect(self.timing_requested)
         actions.addWidget(settings)
         actions.addWidget(self.timing_button)
+        self.glossary_button = widgets.button("Thuật ngữ", "file-text", kind="compact")
+        self.glossary_button.clicked.connect(self.glossary_requested)
+        actions.addWidget(self.glossary_button)
         layout.addLayout(actions)
 
         options = QWidget()
@@ -96,6 +100,7 @@ class VoiceControls(QWidget):
             combo.setEnabled(combo.count() > 0 and not state.busy)
         self.load_button.setEnabled(not state.provider_loaded and not state.busy)
         self.sample_button.setEnabled(state.voice_ready and not state.busy)
-        self.part_voice_button.setEnabled(state.voice_ready and state.part_ready and not state.busy)
-        self.regenerate_button.setEnabled(state.voice_ready and state.part_ready and not state.busy)
+        self.part_voice_button.setEnabled(state.part_voice_ready and state.part_ready and not state.busy)
+        self.regenerate_button.setEnabled(state.part_voice_ready and state.part_ready and not state.busy)
         self.timing_button.setEnabled(state.dub_ready)
+        self.glossary_button.setEnabled(state.project is not None and not state.busy)

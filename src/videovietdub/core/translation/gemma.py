@@ -8,6 +8,7 @@ import re
 import sqlite3
 from time import monotonic, sleep
 
+from videovietdub.core.glossary import apply_terms, translation_rules
 from videovietdub.core.translation.ollama import (
     LABEL,
     MODEL,
@@ -166,11 +167,11 @@ def source_language(code, text=""):
     return (code, name) if name and not name.startswith("Unknown language") else (code, code)
 
 
-def build_prompt(source, code, lines):
+def build_prompt(source, code, lines, rules=""):
     """One line, or several numbered lines that the model translates as one passage."""
     body = "\n".join(f"[{number}] {line}" for number, line in enumerate(lines, 1)) if len(lines) > 1 else lines[0]
     # TranslateGemma is trained with two blank lines before the text.
-    return PROMPT.format(source=source, source_code=code) + "\n\n\n" + body
+    return PROMPT.format(source=source, source_code=code) + rules + "\n\n\n" + body
 
 
 def split_block(output, count):
@@ -279,7 +280,9 @@ def translate_line(ollama, prompt, limit, cancel):
 class Translator:
     """Sends blocks of numbered lines, splitting a block in halves until every line is translated."""
 
-    def __init__(self, ollama, source, code, script):
+    def __init__(self, ollama, source, code, script, glossary=(), address_style=""):
+        self.glossary = glossary
+        self.address_style = address_style
         self.ollama = ollama
         self.source = source
         self.code = code
@@ -290,7 +293,8 @@ class Translator:
         return min(2048, int(size * (1.6 if self.script else 0.9)) + 100)
 
     def request(self, parts, limit, cancel):
-        prompt = build_prompt(self.source, self.code, [part.original for part in parts])
+        rules = translation_rules(self.glossary, self.address_style, parts)
+        prompt = build_prompt(self.source, self.code, [part.original for part in parts], rules)
         for attempt in range(2):
             try:
                 return translate_line(self.ollama, prompt, limit, cancel)
@@ -349,6 +353,9 @@ def translate_gemma(project, progress, cancel=None):
             f"Ollama {version} trên máy quá cũ cho {LABEL} (cần từ 0.24.0). Hãy cập nhật Ollama hoặc chọn M2M100."
         )
     model = ollama.ensure_model(progress, cancel)
+    if project.glossary or project.address_style:
+        config = [(entry.source, entry.vietnamese) for entry in project.glossary], project.address_style
+        model += ":glossary:" + hashlib.sha256(repr(config).encode("utf-8")).hexdigest()
     cache = Cache(model)
     notes = []
     failed = 0
@@ -367,7 +374,7 @@ def translate_gemma(project, progress, cancel=None):
         )
         if cached:
             project.save()
-        translator = Translator(ollama, source, code, script)
+        translator = Translator(ollama, source, code, script, project.glossary, project.address_style)
         started = monotonic()
         handled = 0
         for group in blocks(remaining, BLOCK_CHARS // 2 if script else BLOCK_CHARS):
@@ -377,6 +384,7 @@ def translate_gemma(project, progress, cancel=None):
                 if text is None:
                     failed += 1
                     continue
+                text = apply_terms(project.glossary, part.original, text)
                 part.vietnamese = text
                 cache.put(code, part.original, text)
             project.save()

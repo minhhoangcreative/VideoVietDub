@@ -3,10 +3,13 @@ from __future__ import annotations
 from dataclasses import replace
 import hashlib
 import logging
+from pathlib import Path
+from typing import NamedTuple
 from uuid import uuid4
 import wave
 
 from videovietdub.core.audio import clip_pcm, effective_speed
+from videovietdub.core.glossary import speech_text
 from videovietdub.core.models import Progress
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.tts import PROVIDERS
@@ -14,12 +17,45 @@ from videovietdub.tts import PROVIDERS
 LOG = logging.getLogger(__name__)
 
 
-def speech_key(project, part):
-    """Clips are cached per provider, voice and exact text; a different voice or edit means a new file."""
-    provider = PROVIDERS[project.provider_key]
-    text = part.vietnamese.strip()
-    key = f"{provider.cache_voice(project.voice)}\n{text}"
+class SpeechClip(NamedTuple):
+    path: Path
+    text: str
+    start: float
+    provider_key: str
+    voice: str
+
+
+def resolve_voice(project, part=None):
+    if part is not None:
+        if part.voice:
+            return part.voice_provider or project.provider_key, part.voice
+        speaker = project.speakers.get(part.speaker_id)
+        if speaker is not None and speaker.voice:
+            return speaker.provider or project.provider_key, speaker.voice
+    return project.provider_key, project.voice
+
+
+def uses_online_voice(project, part=None):
+    parts = (
+        [part] if part is not None else (segment for segment in project.segments if (segment.vietnamese or "").strip())
+    )
+    return any(
+        (provider := PROVIDERS.get(resolve_voice(project, segment)[0])) is not None and provider.online
+        for segment in parts
+    )
+
+
+def _cache_key(provider, voice, text):
+    key = f"{provider.cache_voice(voice)}\n{text}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def speech_key(project, part):
+    """Only clips with a new effective voice or spoken text need to be generated."""
+    key, voice = resolve_voice(project, part)
+    if key not in PROVIDERS or not voice:
+        raise PipelineError("Hãy chọn bộ tạo giọng và giọng Việt hợp lệ cho đoạn.")
+    return _cache_key(PROVIDERS[key], voice, speech_text(project, part))
 
 
 def regenerate_segment(project, part):
@@ -29,48 +65,60 @@ def regenerate_segment(project, part):
 
 
 def speech_clip(project, part):
-    """(clip path, stripped text, start time) for one segment."""
-    provider = PROVIDERS[project.provider_key]
+    """The audio cache request for one segment."""
+    provider_key, voice = resolve_voice(project, part)
+    provider = PROVIDERS.get(provider_key)
+    if provider is None or not voice:
+        raise PipelineError("Hãy chọn bộ tạo giọng và giọng Việt hợp lệ cho đoạn.")
+    text = speech_text(project, part)
     cache = project.folder / "speech"
     cache.mkdir(exist_ok=True)
-    key = speech_key(project, part)
+    key = _cache_key(provider, voice, text)
     revision = part.tts_revisions.get(key)
     filename = f"{key}-{revision}" if revision else key
-    return cache / f"{filename}{provider.suffix}", part.vietnamese.strip(), part.start
+    return SpeechClip(cache / f"{filename}{provider.suffix}", text, part.start, provider_key, voice)
 
 
 def prepare_voice_clips(project, clips, progress, cancel):
-    """Generates the clips that are missing or empty; ``clips`` are (path, text, start) tuples."""
-    provider = PROVIDERS[project.provider_key]
-    unique = {item[0]: item for item in clips}
-    missing = [item for path, item in unique.items() if not path.is_file() or path.stat().st_size <= 44]
+    """Reuse cached clips and synthesize the remaining requests grouped by engine and voice."""
+    check_cancel(cancel)
+    unique = {item.path: item for item in clips}
+    groups = {}
+    for item in unique.values():
+        try:
+            complete = item.path.stat().st_size > 44
+        except FileNotFoundError:
+            complete = False
+        if not complete:
+            groups.setdefault((item.provider_key, item.voice), []).append((item.path, item.text, item.start))
     total = len(unique)
-    ready = total - len(missing)
-
-    def show(detail=None):
-        progress(
-            Progress(
-                "voice",
-                f"Đang tạo giọng · {provider.label}",
-                ready / total,
-                detail or f"{ready}/{total} câu giọng đọc đã sẵn sàng",
-            )
-        )
+    if not total:
+        return
+    ready = total - sum(len(group) for group in groups.values())
+    title = "Đang tạo giọng"
 
     def report(detail=None):
         nonlocal ready
         if detail is None:
             ready += 1
-        show(detail)
+        progress(Progress("voice", title, ready / total, detail or f"{ready}/{total} câu giọng đọc đã sẵn sàng"))
 
-    check_cancel(cancel)
-    show()
-    if missing:
-        provider.generate_many(missing, project.voice, report, cancel)
+    report(f"{ready}/{total} câu giọng đọc đã sẵn sàng")
+    for (key, voice), requests in sorted(groups.items()):
+        provider = PROVIDERS[key]
+        title = f"Đang tạo giọng · {provider.label}"
+        provider.generate_many(requests, voice, report, cancel)
 
 
-def voice_rate(project):
-    return 48000 if project.provider_key == "v3turbo" else 24000
+def voice_rate(project, part=None):
+    if part is not None:
+        return 48000 if resolve_voice(project, part)[0] == "v3turbo" else 24000
+    turbo = project.provider_key == "v3turbo" or any(
+        resolve_voice(project, segment)[0] == "v3turbo"
+        for segment in project.segments
+        if (segment.vietnamese or "").strip()
+    )
+    return 48000 if turbo else 24000
 
 
 def preview_voice(project, part, progress, cancel):
@@ -79,8 +127,8 @@ def preview_voice(project, part, progress, cancel):
         raise PipelineError("Cần có lời tiếng Việt để nghe thử.")
     item = speech_clip(project, part)
     prepare_voice_clips(project, [item], progress, cancel)
-    rate = voice_rate(project)
-    pcm, _ = clip_pcm(item[0], None, rate, preferred_speed=effective_speed(project, part))
+    rate = voice_rate(project, part)
+    pcm, _ = clip_pcm(item.path, None, rate, preferred_speed=effective_speed(project, part))
     check_cancel(cancel)
     return write_preview(project, pcm, rate)
 

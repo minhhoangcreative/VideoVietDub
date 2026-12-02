@@ -6,6 +6,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor
 
 from videovietdub.core import Project, format_speed
+from videovietdub.core.speech import resolve_voice
 from videovietdub.runtime import format_timestamp
 
 PENDING_TEXT = "Chưa có bản dịch"
@@ -55,6 +56,11 @@ class SegmentTableModel(QAbstractTableModel):
             return format_timestamp(part.start) if role == Qt.DisplayRole else None
         if role == Qt.DisplayRole:
             return row_text(part)
+        if role == Qt.ToolTipRole:
+            speaker = self.project.speakers.get(part.speaker_id)
+            _, voice = resolve_voice(self.project, part)
+            extra = f"\n{speaker.name if speaker else 'Chưa gán'} · {voice}" if speaker or part.voice else ""
+            return (part.vietnamese or row_text(part)) + extra
         if role == Qt.ForegroundRole and is_pending(part):
             return PENDING_COLOR
         return None

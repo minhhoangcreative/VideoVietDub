@@ -94,6 +94,15 @@ Trang **Duyệt và tạo giọng** chia đôi ngang: bảng lời thoại bên 
 - Trong **Kiểm tra độ dài**, chọn dòng đỏ ghi **Cần rút gọn** rồi bấm **Gợi ý rút gọn**. So sánh hai câu, kiểm tra tên và số liệu, bấm **Nghe thử** để đo thời lượng bằng WAV. Chọn **Áp dụng** để dùng câu gợi ý hoặc **Giữ câu hiện tại**.
 - SRT thành phẩm dùng mốc giọng Việt thực tế trong MP4. Sau khi xuất, xem kết quả kiểm tra ngay trên trang **Xuất tệp**. Cảnh báo thiếu lời Việt có kèm mốc và chi tiết trong **Nhật ký**.
 
+## Thuật ngữ, người nói và âm thanh nền
+
+- Trong **Duyệt và tạo giọng → Thuật ngữ**, nhập từ gốc, cách viết tiếng Việt và cách đọc khi cần. Cách viết xuất hiện trong bản dịch và SRT. Cách đọc dùng riêng để tạo giọng. Cách xưng hô đi vào yêu cầu dịch của TranslateGemma cho lần dịch tiếp theo.
+- Chọn **Đoạn đang chọn**, **Khoảng đoạn** hoặc **Các đoạn chưa duyệt**, rồi bấm **Xem thay đổi**. Đánh dấu những dòng bạn muốn áp dụng. App thay được cụm xuất hiện nguyên dạng và đánh dấu cụm cần kiểm tra nếu câu dịch dùng cách diễn đạt khác. Dùng menu **Chỉnh đoạn** để đánh dấu đã hoặc chưa duyệt.
+- Trong **Người nói → Gán người nói và giọng đoạn**, thêm tên, chọn bộ tạo giọng và một giọng dựng sẵn cho nhân vật. Chọn **Giọng riêng của đoạn** khi muốn dùng giọng khác trong một đoạn. Chọn bộ tạo giọng VieNeu rồi bấm **Nạp giọng** nếu chưa có danh sách.
+- **Gợi ý nhóm người nói** thử phân nhóm các đoạn chưa được gán trên CPU. Sửa tên, gộp tên giống nhau và xác nhận các nhóm cần dùng. Các đoạn quá ngắn, tiếng nền lớn hoặc có người nói chồng nhau có thể cần gán tay. Model CAM++ tải khoảng 28 MB lần đầu và được lưu tại kho model AI. [3D-Speaker](https://github.com/modelscope/3D-Speaker) · [Bản ONNX của sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+- Trong **Xuất tệp → Âm thanh nền**, chọn **Dùng tệp nền riêng**, rồi đặt âm lượng lời Việt, nền và mức giảm nền khi có lời. **Nghe thử bản trộn** tạo một đoạn ngắn từ đoạn đang chọn hoặc đoạn có lời đầu tiên. MP3 và MP4 dùng cùng bản trộn.
+- **Tách nền từ video** là tùy chọn thử nghiệm trên CPU. App thông báo dung lượng tải model MDX-Net khoảng 67 MB và cho hủy trong lúc xử lý. Bản nền đã tách được dùng lại cho video của dự án. Nếu nền còn lẫn lời gốc, bạn có thể đổi sang tệp nền riêng hoặc **Chỉ lời Việt**. [Model phát hành cho Ultimate Vocal Remover](https://github.com/TRvlvr/model_repo/releases/tag/all_public_uvr_models) · [Nhóm phát triển UVR và ghi công MDX-Net](https://github.com/Anjok07/ultimatevocalremovergui#credits)
+
 ## Cài đặt thư mục
 
 - **Thư mục làm việc** chứa video nguồn, bản nháp và âm thanh trung gian. Đổi thư mục sẽ áp dụng cho các dự án mới. Các dự án cũ vẫn xuất hiện trong **Mở dự án** và dùng thư mục hiện có của chúng.

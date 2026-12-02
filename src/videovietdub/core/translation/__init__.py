@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from videovietdub.core.glossary import apply_terms
 from videovietdub.core.models import Progress
 from videovietdub.core.translation.gemma import LABEL as GEMMA_LABEL
 from videovietdub.core.translation.gemma import translate_gemma
@@ -21,7 +22,7 @@ def translate(project, progress, *, rapid=False, translator="gemma", cancel=None
         return []
     if project.language == "vi":
         for part in pending:
-            part.vietnamese = part.original
+            part.vietnamese = apply_terms(project.glossary, part.original, part.original)
         project.save()
         progress(Progress("translate", "Đã chuẩn bị bản tiếng Việt", 1, "Video gốc đã dùng tiếng Việt."))
         return []

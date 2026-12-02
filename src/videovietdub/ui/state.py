@@ -86,6 +86,8 @@ class UiState:
     voice_ready: bool = False
     provider_loaded: bool = True
     cancel_available: bool = False
+    segment_voice_ready: bool | None = None
+    all_voices_ready: bool | None = None
 
     @property
     def parts(self):
@@ -106,11 +108,15 @@ class UiState:
         return self.selected_part is not None and bool((self.selected_part.vietnamese or "").strip())
 
     @property
+    def part_voice_ready(self):
+        return self.voice_ready if self.segment_voice_ready is None else self.segment_voice_ready
+
+    @property
     def dub_ready(self):
         return (
             self.project is not None
             and not self.pending
-            and self.voice_ready
+            and (self.voice_ready if self.all_voices_ready is None else self.all_voices_ready)
             and any(part.vietnamese.strip() for part in self.parts)
             and not self.busy
         )

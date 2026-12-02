@@ -86,10 +86,41 @@ def _silent_cues(path, cues, cancel):
     return tuple(cue.start_ms / 1000 for cue, audible in zip(cues, has_signal, strict=True) if not audible)
 
 
-def check_export(folder: Path, duration, video_offset, cancel=None):
+def _silent_dry_track(path, rate, cues, offset, cancel):
+    # Music masks silent synthesized clips when inspecting the mixed AAC track.
+    import numpy as np
+
+    silence = []
+    with path.open("rb") as raw:
+        for cue in cues:
+            check_cancel(cancel)
+            low = max(0, round((cue.start_ms / 1000 - offset) * rate))
+            high = max(low, round((cue.end_ms / 1000 - offset) * rate))
+            raw.seek(low * 2)
+            audible = False
+            remaining = high - low
+            while remaining:
+                check_cancel(cancel)
+                block = np.frombuffer(raw.read(min(remaining, 8192) * 2), dtype="<i2")
+                if not len(block):
+                    break
+                remaining -= len(block)
+                if block.max() > 64 or block.min() < -64:
+                    audible = True
+                    break
+            if not audible:
+                silence.append(cue.start_ms / 1000)
+    return tuple(silence)
+
+
+def check_export(folder: Path, duration, video_offset, cancel=None, *, dry_audio=None):
     check_cancel(cancel)
     _check_media(folder / "Tieng Viet.mp3", duration, video=False)
     video = folder / "Tieng Viet.mp4"
     video_duration = _check_media(video, duration + video_offset, video=True)
     cues = read_srt(folder / DUBBED_SRT, video_duration)
-    return ExportQuality(_silent_cues(video, cues, cancel))
+    mixed_silence = _silent_cues(video, cues, cancel)
+    if dry_audio is not None:
+        dry_silence = _silent_dry_track(*dry_audio, cues, video_offset, cancel)
+        return ExportQuality(tuple(sorted(set(mixed_silence) | set(dry_silence))))
+    return ExportQuality(mixed_silence)

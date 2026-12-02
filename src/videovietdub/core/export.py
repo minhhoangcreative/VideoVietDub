@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from uuid import uuid4
 
+from videovietdub.core.audio_mix import mix_audio, validate_mix
 from videovietdub.core.export_quality import check_export
 from videovietdub.core.ffmpeg import encode_media
 from videovietdub.core.models import Progress
@@ -26,6 +27,7 @@ def safe_title(title):
 def export_project(project, destination, progress, cancel=None, *, on_timing=None, on_quality=None):
     """Publish a checked MP3, MP4 and SRT together; return (folder, fast start times)."""
     validate_voice_project(project)
+    validate_mix(project, project.audio_mix)
     label = f"{safe_title(project.title)} - Tieng Viet - {uuid4().hex[:6]}"
     with tempfile.TemporaryDirectory(prefix="render-", dir=project.folder) as temp:
         timeline = Path(temp) / "voice.pcm"
@@ -42,9 +44,13 @@ def export_project(project, destination, progress, cancel=None, *, on_timing=Non
         staging = Path(tempfile.mkdtemp(prefix=".long-tieng-viet-", dir=destination))
         try:
             rate = voice_rate(project)
+            intervals = [(timing.placed_start, timing.placed_end) for timing in timings]
+            final_audio, channels = mix_audio(
+                project, timeline, Path(temp) / "mix.pcm", rate, intervals, progress, cancel
+            )
             delay_samples = round(project.video_offset * rate)
             delay = delay_samples / rate
-            audio_args = ["-f", "s16le", "-ar", rate, "-ac", "1", "-i", timeline]
+            audio_args = ["-f", "s16le", "-ar", rate, "-ac", channels, "-i", final_audio]
             # Pad the AAC track with samples so its origin and the SRT share the same clock.
             audio_filter = ("-af", f"adelay={delay_samples}S:all=1") if delay_samples else ()
             encode_media(
@@ -85,7 +91,8 @@ def export_project(project, destination, progress, cancel=None, *, on_timing=Non
             )
             progress(Progress("export", "Đang kiểm tra tệp xuất"))
             write_srt(staging / DUBBED_SRT, rendered_cues(project, timings, delay))
-            quality = check_export(staging, project.duration, delay, cancel)
+            dry_audio = (timeline, rate) if channels > 1 else None
+            quality = check_export(staging, project.duration, delay, cancel, dry_audio=dry_audio)
             check_cancel(cancel)
             final = destination / label
             staging.rename(final)

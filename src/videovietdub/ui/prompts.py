@@ -78,3 +78,15 @@ def choose_srt(parent: QWidget, initial: Path, *, save=False) -> str:
     dialog.setDefaultSuffix("srt")
     dialog.selectFile(initial.name)
     return dialog.selectedFiles()[0] if dialog.exec() else ""
+
+
+def choose_audio(parent: QWidget, current: Path) -> str:
+    options = QFileDialog.Options() if not _offscreen() else QFileDialog.DontUseNativeDialog
+    path, _ = QFileDialog.getOpenFileName(
+        parent,
+        "Chọn tệp âm thanh nền",
+        str(current),
+        "Âm thanh (*.mp3 *.wav *.flac *.m4a *.aac *.ogg *.opus *.wma);;Tất cả tệp (*.*)",
+        options=options,
+    )
+    return path

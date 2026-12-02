@@ -59,8 +59,17 @@ def divided_text(text):
 
 def split_segment(part, split, originals, translations):
     return (
-        replace(part, end=split, original=originals[0], vietnamese=translations[0]),
-        replace(part, id=uuid4().hex, start=split, original=originals[1], vietnamese=translations[1]),
+        replace(
+            part, end=split, original=originals[0], vietnamese=translations[0], reviewed=translations[0] is not None
+        ),
+        replace(
+            part,
+            id=uuid4().hex,
+            start=split,
+            original=originals[1],
+            vietnamese=translations[1],
+            reviewed=translations[1] is not None,
+        ),
     )
 
 
@@ -70,5 +79,6 @@ def merge_segments(first, second, original, vietnamese):
         end=max(first.end, second.end),
         original=original,
         vietnamese=vietnamese,
+        reviewed=vietnamese is not None,
         tts_revisions={**first.tts_revisions, **second.tts_revisions},
     )

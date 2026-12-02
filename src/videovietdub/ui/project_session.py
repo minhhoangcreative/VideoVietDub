@@ -77,6 +77,7 @@ class ProjectSession(QObject):
             return False
         if text != part.vietnamese and (part.vietnamese is not None or text.strip() or force):
             part.vietnamese = text
+            part.reviewed = True
             self.segment_changed.emit(index)
             self.request_save()
             return True

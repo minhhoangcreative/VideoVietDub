@@ -86,6 +86,9 @@ class ReviewPage(StepPage):
     undo_timeline_requested = Signal()
     export_draft_srt_requested = Signal()
     import_srt_requested = Signal()
+    speakers_requested = Signal()
+    groups_requested = Signal()
+    review_mark_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(StepId.REVIEW, show_header=False)
@@ -109,6 +112,8 @@ class ReviewPage(StepPage):
             action = edit_menu.addAction(label)
             action.triggered.connect(lambda _checked=False, operation=key: self.timeline_requested.emit(operation))
             self.timeline_actions[key] = action
+        self.review_mark_action = edit_menu.addAction("Đánh dấu đã duyệt")
+        self.review_mark_action.triggered.connect(self.review_mark_requested)
         edit_menu.addSeparator()
         self.undo_timeline_action = edit_menu.addAction("Hoàn tác thao tác đoạn")
         self.undo_timeline_action.triggered.connect(self.undo_timeline_requested)
@@ -123,6 +128,14 @@ class ReviewPage(StepPage):
         self.import_srt_action.triggered.connect(self.import_srt_requested)
         self.subtitle_button.setMenu(subtitle_menu)
         toolbar.addWidget(self.subtitle_button)
+        self.speaker_button = widgets.button("Người nói", "mic", kind="compact")
+        speaker_menu = QMenu(self.speaker_button)
+        self.assign_speaker_action = speaker_menu.addAction("Gán người nói và giọng đoạn…")
+        self.group_action = speaker_menu.addAction("Gợi ý nhóm người nói…")
+        self.assign_speaker_action.triggered.connect(self.speakers_requested)
+        self.group_action.triggered.connect(self.groups_requested)
+        self.speaker_button.setMenu(speaker_menu)
+        toolbar.addWidget(self.speaker_button)
         left_layout.addLayout(toolbar)
         self.table = make_table()
         self.table.setModel(self.model)
@@ -159,6 +172,10 @@ class ReviewPage(StepPage):
         head.addWidget(self.part_label)
         head.addStretch(1)
         right_layout.addLayout(head)
+        self.part_context = widgets.muted_label("")
+        self.part_context.setWordWrap(True)
+        self.part_context.hide()
+        right_layout.addWidget(self.part_context)
 
         self.original = make_textbox(read_only=True, lines=2)
         self.original.setMaximumHeight(48)
@@ -293,6 +310,10 @@ class ReviewPage(StepPage):
         self.play_button.setEnabled(selected and not state.busy)
         self.skip_button.setEnabled(selected and not state.busy)
 
+    def set_part_context(self, text):
+        self.part_context.setText(text)
+        self.part_context.setVisible(bool(text))
+
     def set_timeline_actions(self, can_undo):
         state = self.state
         selected = state.selected_part is not None and not state.busy
@@ -304,4 +325,10 @@ class ReviewPage(StepPage):
         available = bool(state.parts) and not state.busy
         self.subtitle_button.setEnabled(available)
         self.import_srt_action.setEnabled(available)
+        self.speaker_button.setEnabled(available)
+        self.assign_speaker_action.setEnabled(selected)
+        self.group_action.setEnabled(available and any(not part.speaker_id for part in state.parts))
+        part = state.selected_part
+        self.review_mark_action.setEnabled(selected and part.vietnamese is not None)
+        self.review_mark_action.setText("Đánh dấu chưa duyệt" if part and part.reviewed else "Đánh dấu đã duyệt")
         self.export_srt_action.setEnabled(available and any((part.vietnamese or "").strip() for part in state.parts))

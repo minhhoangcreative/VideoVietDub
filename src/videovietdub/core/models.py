@@ -34,6 +34,30 @@ class VoiceTooLong(PipelineError):
     pass
 
 
+@dataclass(frozen=True)
+class GlossaryEntry:
+    source: str
+    vietnamese: str
+    pronunciation: str = ""
+
+
+@dataclass(frozen=True)
+class Speaker:
+    id: str
+    name: str
+    provider: str = ""
+    voice: str = ""
+
+
+@dataclass(frozen=True)
+class AudioMix:
+    mode: str = "voice"
+    track: str = ""
+    voice_db: int = 0
+    background_db: int = -15
+    duck_db: int = 12
+
+
 @dataclass
 class Segment:
     start: float
@@ -43,6 +67,10 @@ class Segment:
     tts_revisions: dict[str, str] = field(default_factory=dict)
     speech_speed: float | None = None
     id: str = field(default_factory=lambda: uuid4().hex)
+    reviewed: bool = False
+    speaker_id: str = ""
+    voice_provider: str = ""
+    voice: str = ""
 
 
 @dataclass
@@ -59,6 +87,10 @@ class Project:
     voice: str = "Hoài Mỹ"
     tts_provider: str = ""
     speech_speed: float = 1.0
+    glossary: list[GlossaryEntry] = field(default_factory=list)
+    address_style: str = ""
+    speakers: dict[str, Speaker] = field(default_factory=dict)
+    audio_mix: AudioMix = field(default_factory=AudioMix)
 
     @property
     def provider_key(self):
@@ -70,7 +102,7 @@ class Project:
 
     def save(self):
         # Keep the old project readable if writing fails partway.
-        payload = {**vars(self), "segments": [asdict(part) for part in self.segments], "version": 1}
+        payload = {**asdict(self), "version": 1}
         del payload["folder"]
         temporary = self.folder / f".project-{uuid4().hex}.tmp"
         try:
@@ -88,7 +120,11 @@ class Project:
         for index, part in enumerate(data["segments"]):
             if not part.get("id"):
                 part["id"] = uuid5(NAMESPACE_URL, f"{draft_uri}#segment-{index}").hex
+            part.setdefault("reviewed", part.get("vietnamese") is not None)
         data["segments"] = [Segment(**part) for part in data["segments"]]
+        data["glossary"] = [GlossaryEntry(**entry) for entry in data.get("glossary", ())]
+        data["speakers"] = {key: Speaker(**value) for key, value in data.get("speakers", {}).items()}
+        data["audio_mix"] = AudioMix(**data.get("audio_mix", {}))
         project = cls(folder=path.parent, **data)
         if not project.video.is_file():
             raise PipelineError("Thiếu source.mp4 trong thư mục dự án.")

@@ -5,7 +5,7 @@ import logging
 from videovietdub.core.audio import decode_clip, effective_speed, fit_clip, write_silence
 from videovietdub.core.config import MAX_LEADING_PAUSE, MAX_TEMPO
 from videovietdub.core.models import Progress, VoiceTiming, VoiceTooLong
-from videovietdub.core.speech import prepare_voice_clips, speech_clip, voice_rate, write_preview
+from videovietdub.core.speech import prepare_voice_clips, resolve_voice, speech_clip, voice_rate, write_preview
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.formatting import format_timestamp
 from videovietdub.tts import PROVIDERS
@@ -41,7 +41,7 @@ def preview_segment(project, index, part, progress, cancel=None, *, timing=None)
     estimated = (timing is None or timing.estimated) and has_earlier_speech
     if timing is not None:
         available = round(timing.available * rate)
-    pcm = decode_clip(clip[0], rate)
+    pcm = decode_clip(clip.path, rate)
     duration = len(pcm) / (2 * rate)
     preferred = effective_speed(project, part)
     error = ""
@@ -49,11 +49,11 @@ def preview_segment(project, index, part, progress, cancel=None, *, timing=None)
     try:
         if end <= start:
             raise PipelineError("Mốc lời thoại bị trùng.")
-        audio, speed = fit_clip(clip[0], pcm, available, rate, preferred_speed=preferred)
+        audio, speed = fit_clip(clip.path, pcm, available, rate, preferred_speed=preferred)
     except PipelineError as failure:
         error = str(failure)
         too_long = isinstance(failure, VoiceTooLong)
-        audio, speed = fit_clip(clip[0], pcm, None, rate, preferred_speed=MAX_TEMPO if too_long else preferred)
+        audio, speed = fit_clip(clip.path, pcm, None, rate, preferred_speed=MAX_TEMPO if too_long else preferred)
     check_cancel(cancel)
     return (
         write_preview(project, audio, rate),
@@ -76,7 +76,8 @@ def fit_voice(project, progress, cancel=None, *, check_all=False):
     cursor = 0
     label = "Đang kiểm tra độ dài" if check_all else "Đang căn giọng theo video"
     progress(Progress("voice", label, 0, f"0/{len(spoken)} đoạn đã xử lý"))
-    for done, ((index, part), (clip, _, _)) in enumerate(zip(spoken, clips, strict=True), 1):
+    for done, ((index, part), item) in enumerate(zip(spoken, clips, strict=True), 1):
+        clip = item.path
         check_cancel(cancel)
         start, end, latest, available = segment_window(project, index, rate, cursor)
         duration = None
@@ -140,8 +141,11 @@ def validate_voice_project(project):
         raise PipelineError("Vẫn còn đoạn chưa có bản dịch. Hãy nhập tiếng Việt hoặc bỏ qua đoạn đó.")
     if not any(part.vietnamese.strip() for part in project.segments):
         raise PipelineError("Cần ít nhất một đoạn tiếng Việt để xuất.")
-    if project.provider_key not in PROVIDERS or not project.voice:
-        raise PipelineError("Hãy chọn giọng tiếng Việt.")
+    for part in project.segments:
+        if part.vietnamese.strip():
+            key, voice = resolve_voice(project, part)
+            if key not in PROVIDERS or not voice:
+                raise PipelineError(f"Hãy chọn giọng tiếng Việt cho đoạn {format_timestamp(part.start)}.")
 
 
 def check_voice_timing(project, progress, cancel=None):

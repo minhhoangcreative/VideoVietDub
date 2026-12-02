@@ -248,6 +248,47 @@ def test_quality_reports_silent_clip_without_flagging_a_pause(video_project, fak
     assert "00:00.5" in quality[0].summary()
 
 
+def test_mixed_export_stereo_ducking_and_written_glossary(video_project, fake_provider, tmp_path):
+    import av
+    import numpy as np
+
+    from videovietdub.core import Segment
+    from videovietdub.core.ffmpeg import ffmpeg
+    from videovietdub.core.models import AudioMix, GlossaryEntry, Speaker
+
+    project = video_project
+    project.tts_provider, project.voice = "fake", "Default"
+    project.glossary = [GlossaryEntry("BMS", "BMS", "bê em ét")]
+    project.speakers = {"host": Speaker("host", "Người dẫn", "fake", "Khác")}
+    project.segments = [
+        Segment(0.8, 1.8, "BMS", "BMS", speaker_id="host"),
+        Segment(2.1, 2.6, "yes", "Có."),
+    ]
+    track = tmp_path / "track.wav"
+    ffmpeg("-f", "lavfi", "-i", "sine=frequency=900:duration=3", "-ac", 2, track)
+    project.audio_mix = AudioMix("track", str(track), 6, 0, 20)
+    quality, timings = [], []
+    folder, _ = export_project(project, tmp_path, lambda _: None, on_quality=quality.append, on_timing=timings.append)
+    assert not quality[0].silent_starts
+    assert read_srt(folder / "Tieng Viet.srt", project.duration)[0].text == "BMS"
+    assert set(fake_provider.calls) == {"bê em ét", "Có."}
+    for name in ("Tieng Viet.mp3", "Tieng Viet.mp4"):
+        with av.open(str(folder / name)) as media:
+            assert media.streams.audio[0].codec_context.channels == 2
+    pcm = ffmpeg("-i", folder / "Tieng Viet.mp4", "-map", "0:a:0", "-ac", 1, "-ar", 24000, "-f", "f32le", "pipe:1")
+    samples = np.frombuffer(pcm, dtype="<f4")
+    assert np.max(np.abs(samples)) < 1.0
+
+    def music_level(start, length):
+        block = samples[round(start * 24_000) : round((start + length) * 24_000)]
+        reference = np.exp(2j * np.pi * 900 * np.arange(len(block)) / 24_000)
+        return abs(np.mean(block * reference))
+
+    t = timings[0].placed_start
+    assert music_level(t + 0.12, 0.15) < music_level(0.2, 0.15) / 4
+    assert music_level(1.8, 0.12) == pytest.approx(music_level(0.2, 0.12), rel=0.18)
+
+
 def test_validate_voice_project(video_project, fake_whisper):
     transcribe(video_project, lambda update: None)
     with pytest.raises(PipelineError, match="chưa có bản dịch"):

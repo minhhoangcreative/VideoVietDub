@@ -4,14 +4,18 @@ from PySide6.QtWidgets import QDialog, QLabel, QPushButton
 import pytest
 
 from videovietdub.core import Project, Segment, VoiceTiming
+from videovietdub.core.models import GlossaryEntry, Speaker
 from videovietdub.core.subtitles import Cue
 from videovietdub.runtime import data_dir
 from videovietdub.settings import FolderSettings
 from videovietdub.ui import prompts
+from videovietdub.ui.dialogs.audio_mix import AudioMixDialog
+from videovietdub.ui.dialogs.glossary import GlossaryDialog, GlossaryPreview
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.dialogs.open_project import OpenProjectDialog
 from videovietdub.ui.dialogs.segment_edit import SegmentEditDialog
 from videovietdub.ui.dialogs.settings import SettingsDialog
+from videovietdub.ui.dialogs.speakers import SpeakerGroupsDialog
 from videovietdub.ui.dialogs.subtitle_import import SubtitleImportDialog
 from videovietdub.ui.dialogs.timing_report import TimingReportDialog
 
@@ -149,6 +153,54 @@ def test_subtitle_preview_supports_manual_assignment_and_keeps_unchanged_lines(q
     assert dialog.changes() == {1: "Lời mới"} and dialog.apply_button.isEnabled()
     dialog.reject()
     assert sample_project.segments[1].vietnamese is None
+
+
+def test_glossary_preview_limits_changes_to_unreviewed_parts(qtbot, sample_project, monkeypatch):
+    sample_project.glossary = [GlossaryEntry("BMS", "Mạch BMS", "mạch bê em ét")]
+    for part in sample_project.segments[:2]:
+        part.original = part.vietnamese = "BMS"
+    sample_project.segments[0].reviewed = True
+    dialog = GlossaryDialog(sample_project, 0)
+    qtbot.addWidget(dialog)
+    dialog.scope.setCurrentIndex(2)
+
+    def inspect(preview):
+        assert len(preview.rows) == 1
+        assert preview.changes() == {1: "Mạch BMS"}
+        return QDialog.Accepted
+
+    monkeypatch.setattr(GlossaryPreview, "exec", inspect)
+    dialog.preview()
+    assert dialog.result() == QDialog.Accepted and dialog.changes == {1: "Mạch BMS"}
+    assert sample_project.segments[0].vietnamese == sample_project.segments[1].vietnamese == "BMS"
+
+
+def test_audio_settings_validate_before_saving(qtbot, sample_project, tmp_path):
+    dialog = AudioMixDialog(sample_project, True)
+    qtbot.addWidget(dialog)
+    dialog.mode.setCurrentIndex(dialog.mode.findData("track"))
+    dialog.accept()
+    assert "Không tìm thấy" in dialog.error.text()
+    soundtrack = tmp_path / "bg.wav"
+    soundtrack.touch()
+    dialog.track.setText(str(soundtrack))
+    dialog.duck_db.setValue(18)
+    dialog.accept()
+    assert dialog.result() == QDialog.Accepted
+    assert dialog.mix.track == str(soundtrack) and dialog.mix.duck_db == 18
+    assert sample_project.audio_mix.mode == "voice"
+
+
+def test_speaker_group_confirmation_can_merge_by_label(qtbot, sample_project):
+    sample_project.speakers["host"] = Speaker("host", "Chủ nhà")
+    dialog = SpeakerGroupsDialog(sample_project, [[0, 2], [1]])
+    qtbot.addWidget(dialog)
+    dialog.table.item(0, 1).setText("Chủ nhà")
+    dialog.table.item(1, 1).setText("Chủ nhà")
+    dialog.accept()
+    assert dialog.result() == QDialog.Accepted
+    assert dialog.assignments == [("Chủ nhà", [0, 2]), ("Chủ nhà", [1])]
+    assert all(not part.speaker_id for part in sample_project.segments)
 
 
 def test_timing_report_dialog_details_and_jumps(qtbot, tmp_path):
