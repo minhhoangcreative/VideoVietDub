@@ -13,7 +13,7 @@ from videovietdub.ui.pages.base import StepPage
 from videovietdub.ui.pages.transcribe import language_display_name
 from videovietdub.ui.state import StepId, UiState
 
-PLACEHOLDER = "https://www.youtube.com/watch?v=…"
+PLACEHOLDER = "Link YouTube hoặc Bilibili"
 
 
 def language_label(project):

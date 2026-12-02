@@ -149,7 +149,7 @@ class Studio(QObject):
         for page in self.pages:
             page.navigate.connect(self.show_page)
         source = self.source
-        source.start_requested.connect(self.start_youtube)
+        source.start_requested.connect(self.start_online_video)
         source.local_requested.connect(self.start_local)
         source.mode_changed.connect(self.change_mode)
         source.translator_changed.connect(self.translator_label_changed)
@@ -853,7 +853,13 @@ class Studio(QObject):
         prompts.error(QApplication.activeModalWidget() or self.window, label)
 
     def open_logs(self):
-        LogDialog(self.last_error, self.window).exec()
+        dialog = LogDialog(self.last_error, self.window)
+        dialog.latest_error_cleared.connect(self.clear_last_error)
+        dialog.exec()
+
+    def clear_last_error(self, previous):
+        if self.last_error == previous:
+            self.last_error = ""
 
     def on_cancelled(self):
         self.current_callback = None
@@ -876,13 +882,13 @@ class Studio(QObject):
 
     # --- source and analysis ----------------------------------------------------------------------------
 
-    def start_youtube(self, url):
-        from videovietdub.core import youtube_url
+    def start_online_video(self, url):
+        from videovietdub.core import video_url
 
         if self.runner.busy:
             return
         try:
-            url = youtube_url(url)
+            url = video_url(url)
         except PipelineError as error:
             self.source.set_error(str(error))
             prompts.warning(self.window, str(error))
@@ -909,7 +915,7 @@ class Studio(QObject):
         def task(progress, cancel):
             from videovietdub.runtime import check_cancel
 
-            project = create_project(origin, is_local, progress, workspace=workspace)
+            project = create_project(origin, is_local, progress, workspace=workspace, cancel=cancel)
             project.tts_provider, project.voice = key, voice
             project.save()
             # From here a cancel keeps the downloaded video: the saved project can resume later.

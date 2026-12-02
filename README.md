@@ -1,10 +1,10 @@
 # VideoVietDub
 
-Ứng dụng Windows để lồng tiếng Việt cho video YouTube hoặc video có sẵn trên máy. Bạn có thể xử lý nhiều video trong hàng đợi, sửa bản dịch theo từng mốc rồi xuất MP3, MP4, SRT và báo cáo kiểm tra.
+Ứng dụng Windows để lồng tiếng Việt cho video YouTube, Bilibili hoặc video có sẵn trên máy. Bạn có thể xử lý nhiều video trong hàng đợi, sửa bản dịch theo từng mốc rồi xuất MP3, MP4, SRT và báo cáo kiểm tra.
 
 ## Bắt đầu
 
-Cần **Windows 10 hoặc 11 x64 (Intel/AMD)**. Khuyến nghị **8 GB RAM** và kết nối Internet để tải video YouTube, thư viện và mô hình khi dùng lần đầu.
+Cần **Windows 10 hoặc 11 x64 (Intel/AMD)**. Khuyến nghị **8 GB RAM** và kết nối Internet để tải video từ YouTube hoặc Bilibili, thư viện và mô hình khi dùng lần đầu.
 
 **Chạy từ mã nguồn.** Tải mã nguồn qua **Code → Download ZIP** trên GitHub rồi giải nén, hoặc clone repo bằng Git. Trong thư mục dự án, bấm đúp `Mo-Long-Tieng-Viet.cmd`. Lần đầu, script chuẩn bị Python, Node.js, FFmpeg và các thư viện ứng dụng (kể cả PySide6 cho giao diện).
 
@@ -18,7 +18,7 @@ cd VideoVietDub
 
 ## Lồng tiếng một video
 
-1. Dán link YouTube và bấm **Tải và dịch**, hoặc bấm **Chọn video trên máy…**.
+1. Dán link YouTube hoặc Bilibili và bấm **Tải và dịch**, hoặc bấm **Chọn video trên máy…**.
 2. Kiểm tra lời gốc và sửa bản dịch tiếng Việt theo từng đoạn. Ứng dụng tự lưu bản nháp.
 3. Chọn giọng, nghe mẫu và chỉnh tốc độ đọc cho cả dự án hoặc từng đoạn, tối đa **2×**.
 4. Dùng **Chỉnh đoạn** để đổi mốc, tách, gộp hoặc hoàn tác. **Phụ đề** có lệnh xuất bản nháp, nhập lại lời Việt và đọc chữ tiếng Trung đã gắn sẵn lên hình. Mở **Kiểm tra độ dài** để xem các dòng báo đỏ và yêu cầu **Gợi ý rút gọn**.
@@ -31,7 +31,7 @@ cd VideoVietDub
 
 | Công đoạn | Công nghệ |
 | --- | --- |
-| Tải video YouTube | yt-dlp và Node.js |
+| Tải video trực tuyến | yt-dlp, thêm Node.js cho YouTube |
 | Nhận diện ngôn ngữ và chép lời | Faster Whisper |
 | Dịch sang tiếng Việt | TranslateGemma 4B qua Ollama hoặc M2M100 |
 | OCR phụ đề cứng tiếng Trung (thử nghiệm) | PP-OCRv4 Mobile qua ONNX Runtime trên CPU |

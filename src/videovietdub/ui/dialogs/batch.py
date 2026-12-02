@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from videovietdub.core.batch import ACTIVE_STATES, STEP_LABELS, add_batch_jobs, run_batch_job
 from videovietdub.runtime import PipelineError
-from videovietdub.ui import widgets
+from videovietdub.ui import prompts, widgets
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.tasks import TaskRunner
@@ -50,12 +50,12 @@ class BatchDialog(QDialog):
         self.runner.cancelled.connect(self.cancelled)
 
         layout = QVBoxLayout(self)
-        self.links = QPlainTextEdit(placeholderText="Dán nhiều link YouTube, mỗi dòng một link")
-        self.links.setAccessibleName("Liên kết video YouTube")
+        self.links = QPlainTextEdit(placeholderText="Dán link YouTube hoặc Bilibili, mỗi dòng một link")
+        self.links.setAccessibleName("Liên kết video YouTube hoặc Bilibili")
         self.links.setMaximumHeight(65)
         layout.addWidget(self.links)
         entry_actions = FlowLayout()
-        self.add_links = self.add_button(entry_actions, "Thêm link", self.add_youtube, "link")
+        self.add_links = self.add_button(entry_actions, "Thêm link", self.add_links_from_text, "link")
         self.add_files = self.add_button(entry_actions, "Thêm video trên máy…", self.choose_files, "upload")
         layout.addLayout(entry_actions)
 
@@ -86,6 +86,7 @@ class BatchDialog(QDialog):
         self.retry_button = self.add_button(job_actions, "Thử lại mục", self.retry_selected, "refresh-cw")
         self.cancel_button = self.add_button(job_actions, "Hủy mục", self.cancel_selected, "x")
         self.log_button = self.add_button(job_actions, "Chi tiết lỗi", self.open_log, "file-text")
+        self.remove_button = self.add_button(job_actions, "Xóa khỏi hàng đợi", self.remove_selected, "trash-2")
         layout.addLayout(job_actions)
         actions = FlowLayout()
         self.start_button = self.add_button(actions, "Chạy hàng đợi", self.start, "play", kind="primary")
@@ -143,6 +144,7 @@ class BatchDialog(QDialog):
         self.cancel_button.setText("Hủy mục đang chạy" if self.running else "Hủy mục")
         self.cancel_button.setEnabled(can_cancel)
         self.log_button.setEnabled(bool(job and job.state == "error"))
+        self.remove_button.setEnabled(bool(job) and not self.closing and self.table.currentRow() != self.current)
 
     def save_jobs(self, jobs):
         try:
@@ -173,7 +175,7 @@ class BatchDialog(QDialog):
         if rejected:
             self.status.setText(f"Bỏ qua {len(rejected)} link không hợp lệ. Link đầu tiên: {rejected[0]}")
 
-    def add_youtube(self):
+    def add_links_from_text(self):
         self.add_sources(self.links.toPlainText().splitlines(), local=False)
         self.links.clear()
 
@@ -292,9 +294,33 @@ class BatchDialog(QDialog):
             self.update_job(self.table.currentRow(), replace(job, state="waiting", detail="Có thể tiếp tục."))
             self.controls()
 
+    def remove_selected(self):
+        job = self.selected()
+        if job is None or self.closing or self.table.currentRow() == self.current:
+            return
+        if not prompts.ask_ok_cancel(
+            self,
+            f"Xóa mục này khỏi hàng đợi?\n\n{job.label}\n\nBản nháp và tệp đã xuất vẫn được giữ.",
+            title="Xóa khỏi hàng đợi",
+        ):
+            return
+
+        # The running job may change while the confirmation dialog is open.
+        row = next((index for index, item in enumerate(self.jobs) if item.id == job.id), None)
+        if row is None or self.closing or row == self.current:
+            return
+        if not self.save_jobs(self.jobs[:row] + self.jobs[row + 1 :]):
+            return
+        if self.current is not None and row < self.current:
+            self.current -= 1
+        self.refresh()
+        if not self.running:
+            self.status.setText(f"Đã xóa khỏi hàng đợi · {job.label}")
+
     def open_log(self):
         if (job := self.selected()) and job.state == "error":
-            LogDialog(f"{job.label}\n{job.source}\n{STEP_LABELS[job.step]}\n\n{job.detail}", self).exec()
+            detail = f"{job.label}\n{job.source}\n{STEP_LABELS[job.step]}\n\n{job.detail}"
+            LogDialog(detail, self, can_clear_error=False).exec()
 
     def open_selected(self):
         if not self.running and (job := self.selected()) and job.project_file.is_file():

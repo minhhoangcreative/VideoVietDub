@@ -21,6 +21,7 @@ import zipfile
 from videovietdub.core.models import Progress
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.locking import FileLock
+from videovietdub.runtime.logging_setup import open_process_log
 from videovietdub.runtime.paths import data_dir, model_storage, vc_runtime_dir
 
 LOG = logging.getLogger(__name__)
@@ -385,7 +386,7 @@ class Ollama:
         runtime = vc_runtime_dir()
         if runtime.is_dir():
             environment["PATH"] = f"{runtime};{environment.get('PATH', '')}"
-        self.log = (data_dir() / "ollama.log").open("ab")
+        self.log = open_process_log(data_dir() / "ollama.log")
         try:
             self.process = subprocess.Popen(
                 [str(binary), "serve"],

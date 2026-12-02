@@ -92,3 +92,33 @@ def test_queue_can_close_mid_item_then_resume_past_failure(tmp_path, qtbot, monk
     qtbot.waitUntil(lambda: not resumed.running)
     assert [job.state for job in store.load()] == ["review", "error", "review"]
     assert "Tệp lỗi" in store.load()[1].detail
+
+
+def test_queue_remove_is_persistent_and_keeps_the_draft(tmp_path, qtbot, monkeypatch):
+    from videovietdub.core.batch import BatchStore
+    from videovietdub.ui.dialogs import batch
+
+    store = BatchStore(tmp_path / "batch.json")
+    defaults = dict(workspace=tmp_path, rapid=True, translator="m2m100", provider="edge", voice="Hoài Mỹ")
+    dialog = batch.BatchDialog(store, [], defaults, lambda key: key)
+    qtbot.addWidget(dialog)
+    sources = ["https://www.bilibili.com/video/BV12W421A7tU", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+    dialog.add_sources(sources, local=False)
+    removed, running = dialog.jobs
+    removed.project_file.parent.mkdir()
+    removed.project_file.write_text("draft", encoding="utf-8")
+    dialog.running = True
+    dialog.current = 1
+    dialog.table.selectRow(1)
+    assert not dialog.remove_button.isEnabled()
+    dialog.table.selectRow(0)
+    assert dialog.remove_button.isEnabled()
+    monkeypatch.setattr(batch.prompts, "ask_ok_cancel", lambda *args, **kwargs: False)
+    dialog.remove_button.click()
+    assert store.load() == [removed, running]
+    monkeypatch.setattr(batch.prompts, "ask_ok_cancel", lambda *args, **kwargs: True)
+    dialog.remove_button.click()
+    assert store.load() == [running]
+    assert dialog.current == 0 and dialog.table.rowCount() == 1
+    assert removed.project_file.read_text(encoding="utf-8") == "draft"
+    dialog.running = False

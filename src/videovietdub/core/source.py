@@ -8,9 +8,9 @@ import tempfile
 from uuid import uuid4
 
 from videovietdub.core.config import RATE
+from videovietdub.core.downloads import download_video, video_url
 from videovietdub.core.ffmpeg import encode_media, ffmpeg
 from videovietdub.core.models import Project
-from videovietdub.core.youtube import download_video, youtube_url
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.paths import data_dir
 
@@ -96,7 +96,7 @@ def prepare_source(project, path, progress=None, *, cancel=None):
 
 def create_project(source, is_local, progress, *, workspace=None, project_id=None, initial_voice=None, cancel=None):
     """Prepare and save a new source. A queue job can supply its persistent project ID."""
-    origin = source if is_local else youtube_url(source)
+    origin = source if is_local else video_url(source)
     if is_local and not Path(origin).is_file():
         raise PipelineError(f"Không tìm thấy video gốc. Hãy kiểm tra đường dẫn.\n{origin}")
     folder = (workspace if workspace is not None else data_dir() / "projects") / (project_id or uuid4().hex)
@@ -107,7 +107,7 @@ def create_project(source, is_local, progress, *, workspace=None, project_id=Non
         raise PipelineError(
             f"Không tạo được dự án. Hãy kiểm tra thư mục làm việc trong Cài đặt.\n{folder.parent}"
         ) from error
-    project = Project(folder, Path(origin).stem if is_local else "Video YouTube", origin)
+    project = Project(folder, Path(origin).stem if is_local else "Video trực tuyến", origin)
     if initial_voice is not None:
         project.tts_provider, project.voice = initial_voice
     try:

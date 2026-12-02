@@ -15,6 +15,7 @@ from time import monotonic
 
 from videovietdub.runtime.errors import PipelineError, check_cancel
 from videovietdub.runtime.locking import FileLock
+from videovietdub.runtime.logging_setup import open_process_log
 from videovietdub.runtime.paths import SRC_DIR, data_dir, model_storage
 from videovietdub.tts.base import TTSProvider, Voice
 
@@ -37,7 +38,7 @@ class VieNeuError(PipelineError):
 
 def run_setup(command, cancel):
     """Runs a setup command with a 15-minute limit, logging to vieneu.log; raises PipelineError on failure."""
-    with (data_dir() / "vieneu.log").open("ab") as log:
+    with open_process_log(data_dir() / "vieneu.log") as log:
         with subprocess.Popen(
             command, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW
         ) as process:
@@ -161,7 +162,7 @@ class VieNeuProcess:
             env["HF_HUB_OFFLINE"] = "1"
         report("Đang nạp mô hình VieNeu. Lần đầu sẽ tự tải từ Hugging Face…")
         self.replies = Queue()
-        with (data_dir() / "vieneu.log").open("ab") as log:
+        with open_process_log(data_dir() / "vieneu.log") as log:
             self.process = subprocess.Popen(
                 [str(python), "-u", str(WORKER), mode],
                 env=env,

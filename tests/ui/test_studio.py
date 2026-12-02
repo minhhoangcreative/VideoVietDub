@@ -413,14 +413,14 @@ def test_confirm_downloads_answers(studio, monkeypatch):
     assert studio.confirm_downloads("gemma") is True
 
 
-def test_start_youtube_validates_the_link(studio, monkeypatch):
+def test_start_online_video_validates_the_link(studio, monkeypatch):
     warnings = []
     monkeypatch.setattr(prompts, "warning", lambda parent, text, *a: warnings.append(text))
-    studio.start_youtube("not a link")
-    assert warnings == ["Hãy nhập link YouTube của một video, Shorts hoặc bản phát lại."]
+    studio.start_online_video("not a link")
+    assert warnings == ["Hãy nhập link của một video YouTube hoặc Bilibili."]
     started = []
     monkeypatch.setattr(studio, "start_project", lambda origin, is_local: started.append(origin))
-    studio.start_youtube("https://youtu.be/dQw4w9WgXcQ")
+    studio.start_online_video("https://youtu.be/dQw4w9WgXcQ")
     assert started == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
 
 
@@ -428,7 +428,7 @@ def test_start_project_runs_the_pipeline(studio, pending_project, monkeypatch, q
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
 
-    def create_project(origin, is_local, progress, *, workspace):
+    def create_project(origin, is_local, progress, *, workspace, cancel):
         pending_project.folder.mkdir(parents=True, exist_ok=True)
         (pending_project.folder / "source.mp4").write_bytes(b"")
         progress(Progress("source", "Đang tải", 0.5))
@@ -479,7 +479,7 @@ def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypat
     monkeypatch.setattr(studio, "confirm_downloads", lambda translator: True)
     from videovietdub.runtime import check_cancel
 
-    def create_project(origin, is_local, progress, *, workspace):
+    def create_project(origin, is_local, progress, *, workspace, cancel):
         pending_project.folder.mkdir(parents=True, exist_ok=True)
         (pending_project.folder / "source.mp4").write_bytes(b"")
         return pending_project

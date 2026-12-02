@@ -1,6 +1,6 @@
 # Lồng tiếng Việt
 
-Ứng dụng Windows có giao diện tiếng Việt. Bạn có thể tải một video YouTube, duyệt bản dịch theo từng mốc thời gian và xuất MP3, MP4 và SRT sau khi chốt.
+Ứng dụng Windows có giao diện tiếng Việt. Bạn có thể tải video YouTube hoặc Bilibili, duyệt bản dịch theo từng mốc thời gian và xuất MP3, MP4 và SRT sau khi chốt.
 
 ## Cài và mở trên máy Windows mới
 
@@ -9,7 +9,7 @@
 
 Máy cần **Windows 10 hoặc 11 x64 (Intel/AMD)**, không chạy trên máy ARM64; khoảng **5 GB** đĩa trống, khuyến nghị **8 GB RAM** và Internet ổn định. Bộ cài tự chuẩn bị Python, Node.js, FFmpeg và các thư viện trong thư mục riêng của tài khoản Windows. ZIP đã kèm bộ Visual C++ Runtime trong thư mục `vc-runtime` nên thường **không cần quyền admin**; nếu thư mục đó bị thiếu và máy chưa có runtime, bộ cài sẽ tải phiên bản chính thức và Windows có thể hỏi quyền cài **một lần**. Bạn không cần cài Git, Python hoặc Node.js trước, không cần tài khoản công ty và không cần API key. Máy công ty có thể chặn script PowerShell hoặc chặn GitHub, PyPI, Hugging Face bằng chính sách nhóm; khi đó cần bộ phận IT mở khóa. [Python để chạy ứng dụng](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124) · [Node.js](https://nodejs.org/en/blog/release/v24.22.3) · [Microsoft Visual C++ Runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)
 
-Lần phân tích đầu có thể tải thêm khoảng **1 GB mô hình** cho chép lời và M2M100. Nếu dùng **TranslateGemma 4B** (bộ dịch mặc định), lần đầu ứng dụng hỏi trước khi tải thêm khoảng **5 GB** cho Ollama và mô hình; xem mục [Bộ dịch TranslateGemma](#bộ-dịch-translategemma). Nhận diện và dịch chạy trên máy. Tải video YouTube và tạo giọng tiếng Việt cần Internet.
+Lần phân tích đầu có thể tải thêm khoảng **1 GB mô hình** cho chép lời và M2M100. Nếu dùng **TranslateGemma 4B** (bộ dịch mặc định), lần đầu ứng dụng hỏi trước khi tải thêm khoảng **5 GB** cho Ollama và mô hình; xem mục [Bộ dịch TranslateGemma](#bộ-dịch-translategemma). Nhận diện và dịch chạy trên máy. Tải video trực tuyến và tạo giọng qua Microsoft Edge TTS cần Internet.
 
 ### Lệnh có sẵn
 
@@ -50,7 +50,7 @@ Bấm đúp **Dong-Goi-Zip.cmd**. Lệnh tìm `VideoVietDub-Setup.exe` trên Des
 
 ## Xử lý một video
 
-1. Ở trang **Nguồn video**, chọn **Cân bằng** để ưu tiên chất lượng, hoặc **Nhanh** để giảm thời gian chép lời và dịch. Chế độ **Nhanh** có thể cần sửa thêm ở những câu khó. Ở **Bộ dịch**, giữ **TranslateGemma 4B** để dịch theo ngữ cảnh trên máy, hoặc chọn **M2M100** để dịch nhanh bằng mô hình nhẹ. Dán link vào ô **Link video YouTube** và chọn **Tải và dịch**. Nút **Chọn video trên máy…** nhận video bạn đã có. Dùng nội dung bạn có quyền tải và lồng tiếng. Ứng dụng tự chuyển sang trang **Duyệt và tạo giọng** khi có bản nháp; các trang **Chép lời** và **Dịch** cho biết kết quả của hai bước tự động.
+1. Ở trang **Nguồn video**, chọn **Cân bằng** để ưu tiên chất lượng, hoặc **Nhanh** để giảm thời gian chép lời và dịch. Chế độ **Nhanh** có thể cần sửa thêm ở những câu khó. Ở **Bộ dịch**, giữ **TranslateGemma 4B** để dịch theo ngữ cảnh trên máy, hoặc chọn **M2M100** để dịch nhanh bằng mô hình nhẹ. Dán link YouTube hoặc link video Bilibili dạng `bilibili.com/video/BV…` vào ô **Liên kết video** và chọn **Tải và dịch**. Với Bilibili, tham số `p=` chọn phần cần tải. Mốc xem `t=` được bỏ qua để xử lý toàn bộ phần đã chọn. Nút **Chọn video trên máy…** nhận video bạn đã có. Dùng nội dung bạn có quyền tải và lồng tiếng. Ứng dụng tự chuyển sang trang **Duyệt và tạo giọng** khi có bản nháp; các trang **Chép lời** và **Dịch** cho biết kết quả của hai bước tự động.
 2. Chọn từng hàng trong bảng ở trang **Duyệt và tạo giọng** để xem lời gốc, nghe đoạn đó và sửa trong ô **Tiếng Việt**. Bản chỉnh sửa tự lưu. Chọn **Bỏ qua đoạn** nếu bạn muốn đoạn đó im lặng.
 3. Ngay trong trang **Duyệt và tạo giọng**, bấm **Chọn giọng** để chọn bộ tạo giọng, giọng đọc hoặc nghe mẫu giọng. Dùng **Nghe gốc** và **Nghe đoạn Việt** để so sánh từng đoạn. **Tạo lại giọng** tạo lại âm thanh của đoạn đang chọn.
 4. Ở trang **Xuất tệp**, bấm **Chốt bản dịch và xuất…** rồi xác nhận. Ứng dụng lưu vào thư mục xuất đã đặt trong **Cài đặt**. Khi hoàn tất, bấm **Mở kết quả** để thấy `Tieng Viet.mp3` và `Tieng Viet.mp4`.
@@ -79,14 +79,14 @@ Mỗi cửa sổ giữ một dự án. Bấm **Cửa sổ mới** trên thanh ti
 - Một dự án chỉ mở ở một cửa sổ. Nếu dự án đã mở ở cửa sổ khác, ứng dụng báo và không mở lại, để bản sửa ở hai cửa sổ không ghi đè nhau.
 - Lần đầu dùng VieNeu, chỉ một cửa sổ cài môi trường. Cửa sổ khác đợi xong rồi dùng lại.
 - Với TranslateGemma, mọi cửa sổ dùng chung một máy chủ Ollama và một mô hình đã nạp, nên RAM không tăng theo số cửa sổ. Lần đầu chỉ một cửa sổ cài Ollama và tải mô hình; cửa sổ khác chờ xong rồi dùng lại. Máy chủ chỉ dừng khi cửa sổ cuối cùng đóng.
-- Cài đặt thư mục và giọng đọc được lưu chung cho mọi cửa sổ. Đổi ở cửa sổ nào thì cửa sổ đó áp dụng ngay; cửa sổ khác áp dụng khi bạn mở lại cửa sổ đó. Bấm **Nhật ký** ở thanh trên để xem lỗi gần nhất, nhật ký ứng dụng, VieNeu hoặc Ollama. Nhật ký ứng dụng ghi kèm số tiến trình để phân biệt cửa sổ.
+- Cài đặt thư mục và giọng đọc được lưu chung cho mọi cửa sổ. Đổi ở cửa sổ nào thì cửa sổ đó áp dụng ngay; cửa sổ khác áp dụng khi bạn mở lại cửa sổ đó. Bấm **Nhật ký** ở thanh trên để xem lỗi gần nhất, nhật ký ứng dụng, VieNeu hoặc Ollama. Nhật ký ứng dụng ghi kèm số tiến trình để phân biệt cửa sổ. Chọn mục trong **Nhật ký** rồi bấm **Xóa log đang xem** để làm trống mục đó. Ứng dụng tiếp tục ghi các thông báo mới.
 
 ## Hàng đợi video
 
-1. Bấm **Hàng đợi** trên thanh trên. Dán mỗi link YouTube trên một dòng rồi bấm **Thêm link**, hoặc dùng **Thêm video trên máy…** để chọn nhiều tệp.
+1. Bấm **Hàng đợi** trên thanh trên. Dán mỗi link YouTube hoặc Bilibili trên một dòng rồi bấm **Thêm link**, hoặc dùng **Thêm video trên máy…** để chọn nhiều tệp.
 2. Bấm **Chạy hàng đợi**. App nhập, chép lời và dịch từng video một. Mỗi video dừng ở **Chờ duyệt**. Bấm **Mở dự án** để xem bản dịch, chọn giọng và xuất. Khi đã có kết quả, hàng đợi hiện **Đã xuất**.
 3. **Tạm dừng sau mục này** giúp hoàn tất video hiện tại rồi dừng. **Hủy mục đang chạy** dừng video đó và chuyển tới mục tiếp theo. Nếu đóng hộp thoại đang chạy, app dừng tại bước có thể tiếp tục và lưu hàng đợi. Mở lại rồi bấm **Chạy hàng đợi** để tiếp tục. Nếu chưa lưu được nguồn thì app tải hoặc nhập lại video đó.
-4. Chọn mục lỗi rồi bấm **Chi tiết lỗi** để xem video và bước bị gián đoạn. Dùng **Thử lại mục** để đưa mục vào danh sách chờ. Các video khác vẫn tiếp tục xử lý.
+4. Chọn mục lỗi rồi bấm **Chi tiết lỗi** để xem video và bước bị gián đoạn. Dùng **Thử lại mục** để đưa mục vào danh sách chờ. Các video khác vẫn tiếp tục xử lý. Chọn **Xóa khỏi hàng đợi** để bỏ hẳn mục đã chọn khỏi danh sách lưu. Bạn vẫn có thể mở bản nháp từ **Mở dự án** và dùng các tệp đã xuất. Với mục đang chạy, bấm **Hủy mục đang chạy** trước khi xóa.
 
 ## Thanh bên và các trang
 

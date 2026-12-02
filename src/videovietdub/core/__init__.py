@@ -12,6 +12,7 @@ from videovietdub.core.audio import (
     write_silence,
 )
 from videovietdub.core.config import MAX_TEMPO, MIN_TEMPO, RATE
+from videovietdub.core.downloads import download_video, video_url, youtube_url
 from videovietdub.core.export import export_project, safe_title
 from videovietdub.core.ffmpeg import check_ffmpeg, encode_media, ffmpeg, ffmpeg_command, ffmpeg_path
 from videovietdub.core.models import Progress, Project, Segment, VoiceTiming, VoiceTooLong
@@ -27,7 +28,6 @@ from videovietdub.core.speech import (
 from videovietdub.core.timeline import check_voice_timing, render_voice, segment_deadline, validate_voice_project
 from videovietdub.core.transcription import transcribe
 from videovietdub.core.translation import TRANSLATORS, translate, translate_gemma
-from videovietdub.core.youtube import download_video, youtube_url
 
 __all__ = [
     "MAX_TEMPO",
@@ -70,6 +70,7 @@ __all__ = [
     "translate",
     "translate_gemma",
     "validate_voice_project",
+    "video_url",
     "voice_rate",
     "write_silence",
     "youtube_url",

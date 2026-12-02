@@ -1,10 +1,12 @@
-"""Read the latest failure and local diagnostic logs."""
+"""Read and clear the latest failure and local diagnostic logs."""
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QPlainTextEdit, QVBoxLayout
 
-from videovietdub.runtime import data_dir
-from videovietdub.ui import widgets
+from videovietdub.runtime import PipelineError, data_dir
+from videovietdub.runtime.logging_setup import clear_log_file
+from videovietdub.ui import prompts, widgets
 
 SOURCES = {
     "Lỗi gần nhất": None,
@@ -23,7 +25,7 @@ def log_tail(path):
             stream.seek(max(0, length - TAIL_BYTES))
             if length > TAIL_BYTES:
                 stream.readline()
-            return stream.read(TAIL_BYTES).decode("utf-8", errors="replace")
+            return stream.read(TAIL_BYTES).replace(b"\0", b"").decode("utf-8", errors="replace")
     except FileNotFoundError:
         return "Chưa có nhật ký cho mục này."
     except OSError as error:
@@ -31,10 +33,13 @@ def log_tail(path):
 
 
 class LogDialog(QDialog):
-    def __init__(self, last_error="", parent=None):
+    latest_error_cleared = Signal(str)
+
+    def __init__(self, last_error="", parent=None, *, can_clear_error=True):
         super().__init__(parent)
         self.setWindowTitle("Nhật ký và chi tiết lỗi")
         self.last_error = last_error
+        self.can_clear_error = can_clear_error
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
         self.source = QComboBox()
@@ -50,6 +55,9 @@ class LogDialog(QDialog):
         self.text = QPlainTextEdit(readOnly=True)
         layout.addWidget(self.text, 1)
         buttons = QHBoxLayout()
+        self.clear_button = widgets.button("Xóa log đang xem", "trash-2")
+        self.clear_button.clicked.connect(self.clear_current)
+        buttons.addWidget(self.clear_button)
         buttons.addStretch(1)
         copy = widgets.button("Sao chép")
         copy.clicked.connect(lambda: QApplication.clipboard().setText(self.text.toPlainText()))
@@ -67,10 +75,32 @@ class LogDialog(QDialog):
     def refresh(self):
         source = SOURCES[self.source.currentText()]
         if source is None:
+            self.clear_button.setEnabled(bool(self.last_error) and self.can_clear_error)
             self.path_label.clear()
             self.text.setPlainText(self.last_error or "Chưa ghi nhận lỗi trong phiên này.")
             return
         path = data_dir() / source
+        self.clear_button.setEnabled(path.is_file())
         self.path_label.setText(str(path))
         self.text.setPlainText(log_tail(path) or "Nhật ký chưa có nội dung.")
         self.text.moveCursor(QTextCursor.End)
+
+    def clear_current(self):
+        label = self.source.currentText()
+        source = SOURCES[label]
+        if source is None and (not self.can_clear_error or not self.last_error):
+            return
+        if not prompts.ask_ok_cancel(
+            self, f"Xóa nội dung trong mục «{label}»? Thao tác này không thể hoàn tác.", title="Xóa nhật ký"
+        ):
+            return
+        if source is None:
+            previous, self.last_error = self.last_error, ""
+            self.latest_error_cleared.emit(previous)
+        else:
+            try:
+                clear_log_file(data_dir() / source)
+            except (OSError, PipelineError) as error:
+                prompts.error(self, f"Không xóa được nhật ký.\n{error}")
+                return
+        self.refresh()

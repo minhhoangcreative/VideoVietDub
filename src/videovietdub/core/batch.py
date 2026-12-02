@@ -6,9 +6,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from videovietdub.core.analysis import analyze
+from videovietdub.core.downloads import video_url
 from videovietdub.core.models import Progress, Project
 from videovietdub.core.source import create_project
-from videovietdub.core.youtube import youtube_url
 from videovietdub.runtime import FileLock, PipelineError, check_cancel, data_dir
 
 STEP_LABELS = {"source": "Nhập video", "transcribe": "Chép lời", "translate": "Dịch"}
@@ -101,7 +101,7 @@ def add_batch_jobs(jobs, sources, *, local, workspace, rapid, translator, provid
         if not value:
             continue
         try:
-            value = str(Path(value).resolve()) if local else youtube_url(value)
+            value = str(Path(value).resolve()) if local else video_url(value)
         except (PipelineError, OSError, ValueError):
             invalid.append(value)
             continue

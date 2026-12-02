@@ -92,6 +92,29 @@ def test_log_dialog_shows_latest_error_and_refreshes_provider_log(qtbot):
     assert dialog.text.toPlainText() == "DLL load failed"
 
 
+def test_clear_log_button_clears_only_the_selected_source(qtbot, monkeypatch):
+    from videovietdub.ui import prompts
+
+    folder = data_dir()
+    folder.mkdir()
+    app = folder / "app.log"
+    app.write_text("ứng dụng", encoding="utf-8")
+    ollama = folder / "ollama.log"
+    ollama.write_text("Ollama", encoding="utf-8")
+    monkeypatch.setattr(prompts, "ask_ok_cancel", lambda *args, **kwargs: True)
+    dialog = LogDialog("Thông báo cũ")
+    qtbot.addWidget(dialog)
+    with qtbot.waitSignal(dialog.latest_error_cleared) as cleared:
+        dialog.clear_button.click()
+    assert cleared.args == ["Thông báo cũ"]
+    assert not dialog.clear_button.isEnabled()
+    dialog.source.setCurrentText("Ứng dụng")
+    dialog.clear_button.click()
+    assert app.read_bytes() == b""
+    assert ollama.read_text(encoding="utf-8") == "Ollama"
+    assert dialog.text.toPlainText() == "Nhật ký chưa có nội dung."
+
+
 def test_open_project_dialog_lists_and_selects(qtbot, tmp_path):
     first = Project(tmp_path / "a", "Video A", "x.mp4", language="en")
     second = Project(tmp_path / "b", "Video B", "y.mp4")
