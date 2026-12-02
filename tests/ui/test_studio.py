@@ -293,7 +293,8 @@ def test_change_voice_saves_preference_and_project(studio, ready_project, monkey
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     studio.analyzed((ready_project, "", []))
     studio.voice_controls.voice_box.setCurrentText("Nam Minh")
-    assert ready_project.voice == "Nam Minh" and ready_project.tts_provider == "edge"
+    assert studio.voice == ready_project.voice == "Nam Minh"
+    assert ready_project.tts_provider == "edge"
     assert json.loads((data_dir() / "voice-settings.json").read_text(encoding="utf-8")) == {
         "provider": "edge",
         "voice": "Nam Minh",
@@ -309,7 +310,7 @@ def test_load_provider_voices_registers_the_catalog(studio, monkeypatch, qtbot):
         "fake2",
         SimpleNamespace(
             label="Fake Two",
-            voices=lambda report, cancel: [Voice("F", "F", "male", default=True)],
+            voices=lambda report, cancel: [Voice("F", "F", "male", default=True), Voice("M", "M", "male")],
             online=False,
             suffix=".wav",
         ),
@@ -320,14 +321,18 @@ def test_load_provider_voices_registers_the_catalog(studio, monkeypatch, qtbot):
     settled(qtbot, studio)
     assert studio.voice_catalog["fake2"][0].id == "F"
     assert studio.voice == "F"
+    studio.voice_controls.voice_box.setCurrentText("M")
+    assert studio.voice == "M"
 
 
 def test_sample_and_part_previews_play_audio(studio, ready_project, monkeypatch, qtbot):
+    from videovietdub.core.speech import resolve_voice
+
     monkeypatch.setattr(prompts, "warning", lambda *args: None)
     calls = []
 
     def preview_voice(project, part, progress, cancel):
-        calls.append(part.vietnamese)
+        calls.append((resolve_voice(project, part), part.vietnamese))
         output = project.folder / "preview-vi.wav"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"RIFF")
@@ -348,16 +353,24 @@ def test_sample_and_part_previews_play_audio(studio, ready_project, monkeypatch,
     studio.analyzed((ready_project, "", []))
     studio.voice_controls.sample_button.click()
     settled(qtbot, studio)
-    assert calls == ["Xin chào, đây là bản nghe thử giọng lồng tiếng Việt."]
+    assert calls == [(("edge", "Hoài Mỹ"), studio_module.SAMPLE_TEXT)]
     assert studio.played[-1].name == "preview-vi.wav"
+    studio.voice_controls.voice_box.setCurrentText("Nam Minh")
+    studio.voice_controls.sample_button.click()
+    settled(qtbot, studio)
+    assert calls[-1] == (("edge", "Nam Minh"), studio_module.SAMPLE_TEXT)
     studio.voice_controls.part_voice_button.click()
     settled(qtbot, studio)
-    assert calls[-1] == "Xin chào."
+    assert calls[-1] == (("edge", "Nam Minh"), "Xin chào.")
     assert studio.review.part_speed.slider.value() == 150
     assert ready_project.segments[0].speech_speed is None
+    part = ready_project.segments[0]
+    part.voice_provider, part.voice = "edge", "Hoài Mỹ"
+    studio.controls()
     studio.voice_controls.regenerate_button.click()
     settled(qtbot, studio)
-    assert len(calls) == 3 and ready_project.segments[0].tts_revisions
+    assert len(calls) == 4 and part.tts_revisions
+    assert calls[-1] == (("edge", "Hoài Mỹ"), "Xin chào.")
     assert studio.window.activity.status_label.text() == "Đã tạo lại giọng cho đoạn đã chọn"
 
 

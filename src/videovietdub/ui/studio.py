@@ -256,14 +256,16 @@ class Studio(QObject):
         if part is not None:
             speaker = project.speakers.get(part.speaker_id)
             if project.speakers or part.voice:
-                engine, voice = resolve_voice(project, part)
-                catalog = self.voice_catalog.get(engine, ())
-                title = next((item.name for item in catalog if item.id == voice), voice or "Chưa chọn giọng")
+                title = self.voice_title(*resolve_voice(project, part))
                 details.append(f"{speaker.name if speaker else 'Chưa gán người nói'} · {title}")
             missing = missing_terms(project.glossary, part.original, part.vietnamese)
             if missing:
                 details.append("Thuật ngữ cần rà: " + ", ".join(missing))
         self.review.set_part_context("  |  ".join(details))
+
+    def voice_title(self, provider, voice):
+        catalog = self.voice_catalog.get(provider, ())
+        return next((item.name for item in catalog if item.id == voice), voice or "Chưa chọn giọng")
 
     def show_page(self, step_id):
         self.refresh_summaries()
@@ -737,22 +739,22 @@ class Studio(QObject):
         if not voice:
             return
         key = self.provider_key
+        self.voice = voice
         if save_preference:
             save_voice_setting(key, voice)
         project = self.session.project
-        if project is not None:
-            if (key, voice) == (project.provider_key, project.voice):
-                return
+        if project is not None and (key, voice) != (project.provider_key, project.voice):
             project.tts_provider = key
             project.voice = voice
             self.session.request_save()
-            # Another voice means every clip has to be generated again.
             self.clips_ready = False
             self.segment_timings.clear()
             self.refresh_part_speed()
+            self.refresh_summaries()
             self.refresh_steps()
             if self.stage == "export":
                 self.show_review()
+        self.controls()
 
     # --- processing mode and translator -----------------------------------------------------------------
 
@@ -1341,26 +1343,31 @@ class Studio(QObject):
         from videovietdub.core import preview_voice, regenerate_segment
         from videovietdub.core.timeline import preview_segment
 
+        if self.runner.busy:
+            return
         self.store_edit()
         index = self.selected
         timing = self.segment_timings.get(index)
-        key, voice = self.provider_key, self.voice
         project = self.session.project
         if sample:
+            if not self.voice_ready():
+                return
             speed = effective_speed(project) if project is not None else 1.0
             project = Project(
-                self.session.previews, "Nghe giọng mẫu", "", voice=voice, tts_provider=key, speech_speed=speed
+                self.session.previews,
+                "Nghe giọng mẫu",
+                "",
+                voice=self.voice,
+                tts_provider=self.provider_key,
+                speech_speed=speed,
             )
             original = Segment(0, 0, "", SAMPLE_TEXT)
         else:
-            part = project.segments[self.selected] if project is not None and self.selected is not None else None
-            if part is None or self.runner.busy:
+            original = self.session.segment(index)
+            if original is None:
                 return
-            project = replace(project, voice=voice, tts_provider=key)
-            original = part
-        if self.runner.busy:
-            return
         part = regenerate_segment(project, original) if regenerate else original
+        title = self.voice_title(*resolve_voice(project, part))
         audio_preview.stop()
 
         def task(progress, cancel):
@@ -1386,7 +1393,10 @@ class Studio(QObject):
                 self.refresh_part_speed()
             audio_preview.play(path)
             status = "Đã tạo lại giọng cho đoạn đã chọn" if regenerate else "Đã mở bản nghe thử"
-            self.show_progress(Progress("preview", status, detail=measured.error if measured else ""), "idle")
+            detail = f"Giọng đọc · {title}"
+            if measured and measured.error:
+                detail += f" · {measured.error}"
+            self.show_progress(Progress("preview", status, detail=detail), "idle")
 
         self.run_task(task, ready, "preview", cancellable=True, hint=VOICE_HINT)
 
