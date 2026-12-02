@@ -66,11 +66,28 @@ def activity_label(text, parent=None):
 class TrailingIconButton(QPushButton):
     """A button whose icon follows the text, like "Chép lời →" in the status bar."""
 
+    ICON_SIZE = 16
+    ICON_INSET = 12
+    TEXT_INSET = 8
+    TEXT_GAP = 6
+
     def __init__(self, text="", icon_name="arrow-right", kind="primary", parent=None):
         super().__init__(text, parent)
         self.setProperty("kind", kind)
-        self._icon = icons.button_icon(icon_name, kind, 16)
+        self._icon = icons.button_icon(icon_name, kind, self.ICON_SIZE)
         self.setMinimumWidth(theme.px(self, 150))
+
+    def text_rect(self, bounds):
+        return bounds.adjusted(self.TEXT_INSET, 0, -(self.ICON_SIZE + self.ICON_INSET + self.TEXT_GAP), 0)
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        insets = self.TEXT_INSET + self.ICON_SIZE + self.ICON_INSET + self.TEXT_GAP
+        hint.setWidth(max(hint.width(), self.fontMetrics().horizontalAdvance(self.text()) + insets + 2))
+        return hint
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
 
     def paintEvent(self, event):
         from PySide6.QtWidgets import QStyle, QStyleOptionButton
@@ -79,16 +96,15 @@ class TrailingIconButton(QPushButton):
         self.initStyleOption(option)
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        icon_area = 16 + 10
         option.text = ""
         option.icon = QIcon()
         self.style().drawControl(QStyle.ControlElement.CE_PushButtonBevel, option, painter, self)
         painter.setFont(self.font())
         painter.setPen(option.palette.color(QPalette.ColorRole.ButtonText))
-        painter.drawText(option.rect.adjusted(8, 0, -icon_area - 8, 0), Qt.AlignCenter, self.text())
-        x = option.rect.right() - 16 - 12
-        y = option.rect.center().y() - 8
-        self._icon.paint(painter, QRect(x, y, 16, 16))
+        painter.drawText(self.text_rect(option.rect), Qt.AlignCenter, self.text())
+        x = option.rect.right() - self.ICON_SIZE - self.ICON_INSET
+        y = option.rect.center().y() - self.ICON_SIZE // 2
+        self._icon.paint(painter, QRect(x, y, self.ICON_SIZE, self.ICON_SIZE))
         painter.end()
 
 

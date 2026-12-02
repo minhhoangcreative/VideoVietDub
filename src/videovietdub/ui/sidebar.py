@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from videovietdub.ui import icons, theme
 from videovietdub.ui.state import NAV_ORDER, STAGE_LABELS, STATE_TEXT, StepId, StepState, review_badge
@@ -26,95 +26,78 @@ STEP_SUBTITLES = {
     StepId.EXPORT: "Xuất video đã lồng tiếng",
 }
 NODE_SIZE = 28
-RAIL_WIDTH = 28
-ITEM_MARGIN = (12, 10, 12, 10)
-ICON_SIZE = 24
-NODE_TOP = ITEM_MARGIN[1] + (ICON_SIZE - NODE_SIZE) // 2  # the node centre lines up with the title row
+ICON_SIZE = 22
 
 
-def number_badge(number, color, size=NODE_SIZE, ratio=1.0):
-    """A filled circle with the step number, for the active step."""
-    side = round(size * ratio)
-    pixmap = QPixmap(side, side)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHints(QPainter.Antialiasing)
-    painter.setBrush(QColor(color))
-    painter.setPen(Qt.NoPen)
-    painter.drawEllipse(QRectF(1 * ratio, 1 * ratio, side - 2 * ratio, side - 2 * ratio))
-    painter.setPen(QColor("#FFFFFF"))
-    font = painter.font()
-    font.setPixelSize(round(13 * ratio))
-    font.setWeight(QFont.Weight.Bold)
-    painter.setFont(font)
-    painter.drawText(QRectF(0, 0, side, side), Qt.AlignCenter, str(number))
-    painter.end()
-    pixmap.setDevicePixelRatio(ratio)
-    return pixmap
-
-
-def ring(color, size=NODE_SIZE, ratio=1.0, filled=False):
-    """An empty circle for pending steps (or a filled dot inside a ring when a step waits for the user)."""
-    side = round(size * ratio)
-    pixmap = QPixmap(side, side)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHints(QPainter.Antialiasing)
-    painter.setPen(QPen(QColor(color), 2 * ratio))
-    painter.setBrush(QColor(color) if filled else Qt.NoBrush)
-    painter.drawEllipse(QRectF(4.5 * ratio, 4.5 * ratio, side - 9 * ratio, side - 9 * ratio))
-    painter.end()
-    pixmap.setDevicePixelRatio(ratio)
-    return pixmap
-
-
-class Spinner(QLabel):
-    """A rotating loader icon for the running step."""
-
-    def __init__(self, color, parent=None):
+class StepIcon(QWidget):
+    def __init__(self, step_id, parent):
         super().__init__(parent)
-        self._pixmaps = []
-        for step in range(8):
-            pixmap = icons.pixmap("loader-circle", color, NODE_SIZE - 8, ratio=icons.device_ratio())
-            dpr = pixmap.devicePixelRatio()
-            rotated = QPixmap(pixmap.size() * dpr)
-            rotated.setDevicePixelRatio(dpr)
-            rotated.fill(Qt.transparent)
-            painter = QPainter(rotated)
-            painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-            painter.translate(rotated.width() / (2 * dpr), rotated.height() / (2 * dpr))
-            painter.rotate(step * 45)
-            painter.drawPixmap(QPointF(-pixmap.width() / 2, -pixmap.height() / 2), pixmap)
-            painter.end()
-            self._pixmaps.append(rotated)
-        self._frame = 0
-        self._timer = None
-        self.setFixedSize(NODE_SIZE - 8, NODE_SIZE - 8)
-        self.setPixmap(self._pixmaps[0])
+        self.name = STEP_ICONS[step_id]
+        self.active = False
+        self.setFixedSize(ICON_SIZE, ICON_SIZE)
 
-    def start(self):
-        if self._timer is None:
-            from PySide6.QtCore import QTimer
-
-            self._timer = QTimer(self)
-            self._timer.setInterval(90)
-            self._timer.timeout.connect(self._advance)
-        self._timer.start()
-
-    def stop(self):
-        if self._timer is not None:
-            self._timer.stop()
-
-    def _advance(self):
-        self._frame = (self._frame + 1) % len(self._pixmaps)
-        self.setPixmap(self._pixmaps[self._frame])
+    def paintEvent(self, event):
+        color = theme.PRIMARY if self.active else theme.MUTED
+        with QPainter(self) as painter:
+            icons.icon(self.name, color, ICON_SIZE).paint(painter, self.rect())
 
 
-def plain_node():
-    label = QLabel()
-    label.setFixedSize(NODE_SIZE, NODE_SIZE)
-    label.setAlignment(Qt.AlignCenter)
-    return label
+class RailNode(QWidget):
+    def __init__(self, index, parent):
+        super().__init__(parent)
+        self.number = str(index + 1)
+        self.state = StepState.IDLE
+        self.active = False
+        self.angle = 0
+        self.setFixedSize(NODE_SIZE, NODE_SIZE)
+        self.timer = QTimer(self)
+        self.timer.setInterval(90)
+        self.timer.timeout.connect(self.advance)
+
+    def set_state(self, state, active):
+        self.state = state
+        self.active = active
+        if state == StepState.RUNNING:
+            if not self.timer.isActive():
+                self.angle = 0
+                self.timer.start()
+        else:
+            self.timer.stop()
+        self.update()
+
+    def advance(self):
+        self.angle = (self.angle - 45) % 360
+        self.update()
+
+    def paintEvent(self, event):
+        bounds = QRectF(self.rect())
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(theme.SIDEBAR_BG))
+            painter.drawEllipse(bounds.adjusted(2, 2, -2, -2))
+            if self.state == StepState.RUNNING:
+                painter.setPen(QPen(QColor(theme.PRIMARY), 2, Qt.SolidLine, Qt.RoundCap))
+                painter.drawArc(bounds.adjusted(5, 5, -5, -5), self.angle * 16, 270 * 16)
+            elif self.state == StepState.ERROR:
+                icons.icon("circle-alert", theme.ERROR, 24).paint(painter, self.rect().adjusted(2, 2, -2, -2))
+            elif self.active:
+                painter.setBrush(QColor(theme.PRIMARY))
+                painter.drawEllipse(bounds.adjusted(2, 2, -2, -2))
+                painter.setPen(QColor("#FFFFFF"))
+                font = painter.font()
+                font.setPixelSize(13)
+                font.setWeight(QFont.Weight.Bold)
+                painter.setFont(font)
+                painter.drawText(bounds, Qt.AlignCenter, self.number)
+            elif self.state == StepState.DONE:
+                icons.icon("circle-check", theme.SUCCESS, 24).paint(painter, self.rect().adjusted(2, 2, -2, -2))
+            else:
+                waiting = self.state == StepState.WAITING
+                color = QColor(theme.PRIMARY if waiting else theme.RAIL)
+                painter.setPen(QPen(color, 2))
+                painter.setBrush(color if waiting else Qt.NoBrush)
+                painter.drawEllipse(bounds.adjusted(4.5, 4.5, -4.5, -4.5))
 
 
 class StepItem(QFrame):
@@ -123,98 +106,60 @@ class StepItem(QFrame):
     def __init__(self, step_id, name, index, parent=None):
         super().__init__(parent)
         self.step_id = step_id
-        self.index = index
         self.setObjectName("NavItem")
         self.setCursor(Qt.PointingHandCursor)
         self._state = StepState.IDLE
         self.active = False
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(*ITEM_MARGIN)
-        layout.setSpacing(10)
+        layout = QGridLayout(self)
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setHorizontalSpacing(8)
+        layout.setVerticalSpacing(0)
+        layout.setColumnStretch(2, 1)
 
-        # The rail column only holds the node; the sidebar paints the connecting line behind the items.
-        rail = QVBoxLayout()
-        rail.setContentsMargins(0, NODE_TOP, 0, 0)
-        rail.setSpacing(0)
-        self.rail_layout = rail
-        self.node = plain_node()
-        rail.addWidget(self.node, 0, Qt.AlignHCenter)
-        rail.addStretch(1)
-        rail_container = QFrame()
-        rail_container.setFixedWidth(RAIL_WIDTH)
-        rail_container.setLayout(rail)
-        layout.addWidget(rail_container)
-
-        content = QVBoxLayout()
-        content.setContentsMargins(4, 0, 0, 0)
-        content.setSpacing(2)
-        icon_row = QHBoxLayout()
-        icon_row.setSpacing(10)
-        self.icon_label = QLabel()
-        self.icon_label.setFixedSize(ICON_SIZE, ICON_SIZE)
-        icon_row.addWidget(self.icon_label)
+        self.node = RailNode(index, self)
+        self.icon_label = StepIcon(step_id, self)
         self.name_label = QLabel(name)
         self.name_label.setObjectName("StepName")
-        icon_row.addWidget(self.name_label)
-        icon_row.addStretch(1)
-        content.addLayout(icon_row)
         self.state_label = QLabel(STEP_SUBTITLES[step_id])
         self.state_label.setObjectName("NavSubtitle")
-        content.addWidget(self.state_label)
-        layout.addLayout(content, 1)
+        self.state_label.setWordWrap(True)
+        layout.addWidget(self.node, 0, 0, Qt.AlignCenter)
+        layout.addWidget(self.icon_label, 0, 1, Qt.AlignCenter)
+        layout.addWidget(self.name_label, 0, 2)
+        layout.addWidget(self.state_label, 1, 2)
         self.set_state(StepState.IDLE)
 
     @property
     def state(self):
         return self._state
 
-    def _replace_node(self, node):
-        """Swaps the rail node (label <-> spinner) in place so the rail line stays continuous."""
-        index = self.rail_layout.indexOf(self.node)
-        self.rail_layout.removeWidget(self.node)
-        self.node.hide()
-        self.node.deleteLater()
-        self.node = node
-        self.rail_layout.insertWidget(max(index, 0), node, 0, Qt.AlignHCenter)
-
     def node_center(self):
-        """The node's centre in coordinates of the enclosing sidebar (for the painted rail)."""
         return self.node.mapTo(self.parentWidget(), QPoint(self.node.width() // 2, self.node.height() // 2))
 
-    def set_state(self, state, connected_above=None):
+    def set_state(self, state):
         self._state = state
-        ratio = icons.device_ratio()
-        if state == StepState.RUNNING and not isinstance(self.node, Spinner):
-            spinner = Spinner(theme.PRIMARY)
-            spinner.start()
-            self._replace_node(spinner)
-        elif state != StepState.RUNNING and isinstance(self.node, Spinner):
-            self.node.stop()
-            self._replace_node(plain_node())
-        if state == StepState.RUNNING:
-            pass
-        elif state == StepState.ERROR:
-            self.node.setPixmap(icons.pixmap("circle-alert", theme.ERROR, NODE_SIZE - 4, ratio))
-        elif self.active:
-            self.node.setPixmap(number_badge(self.index + 1, theme.PRIMARY, ratio=ratio))
-        elif state == StepState.DONE:
-            self.node.setPixmap(icons.pixmap("circle-check", theme.SUCCESS, NODE_SIZE - 4, ratio))
-        elif state == StepState.WAITING:
-            self.node.setPixmap(ring(theme.PRIMARY, ratio=ratio, filled=True))
-        else:
-            self.node.setPixmap(ring(theme.RAIL, ratio=ratio))
+        self.node.set_state(state, self.active)
         self.name_label.setProperty("active", self.active)
         self.name_label.style().unpolish(self.name_label)
         self.name_label.style().polish(self.name_label)
-        color = theme.PRIMARY if self.active else theme.MUTED
-        self.icon_label.setPixmap(icons.pixmap(STEP_ICONS[self.step_id], color, 22, ratio))
+        self.icon_label.active = self.active
+        self.icon_label.update()
         description = STEP_SUBTITLES[self.step_id] if state in (StepState.IDLE, StepState.DONE) else STATE_TEXT[state]
         self.state_label.setText(description)
-        self.setToolTip(f"{self.name_label.text()} · {STATE_TEXT[state]}")
-        self.setProperty("active", self.active)
-        self.style().unpolish(self)
-        self.style().polish(self)
+        self.setToolTip(f"{self.name_label.text()} · {description}")
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.active:
+            start = self.icon_label.x() - 5
+            with QPainter(self) as painter:
+                painter.setRenderHint(QPainter.Antialiasing)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(theme.PRIMARY_LIGHT))
+                radius = theme.RADIUS_NAV
+                painter.drawRoundedRect(QRectF(start, 0, self.width() - start, self.height()), radius, radius)
 
     def set_current(self, current):
         self.active = current
@@ -234,15 +179,25 @@ class StepSidebar(QFrame):
         self.setObjectName("Sidebar")
         self.setFixedWidth(theme.SIDEBAR_WIDTH)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 20, 12, 12)
-        layout.setSpacing(0)
-        self.items = {}
+        layout.setContentsMargins(0, 0, 1, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.rail = SidebarRail()
+        self.scroll.setWidget(self.rail)
+        layout.addWidget(self.scroll)
+
+        items_layout = QVBoxLayout(self.rail)
+        items_layout.setContentsMargins(12, 14, 12, 12)
+        items_layout.setSpacing(3)
+        self.items = self.rail.items
         for index, step_id in enumerate(NAV_ORDER):
             item = StepItem(step_id, STAGE_LABELS[step_id], index)
             item.clicked.connect(self.navigate)
-            layout.addWidget(item)
+            items_layout.addWidget(item)
             self.items[step_id] = item
-        layout.addStretch(1)
+        items_layout.addStretch(1)
         self._current = None
 
     def set_states(self, states):
@@ -251,11 +206,16 @@ class StepSidebar(QFrame):
             if step_id == StepId.REVIEW:
                 state = review_badge(state, states.get(StepId.VOICE, StepState.IDLE))
             item.set_state(state)
+        self.rail.update()
 
     def set_current(self, step_id):
+        if self._current == step_id:
+            return
         self._current = step_id
         for key, item in self.items.items():
             item.set_current(key == step_id)
+        if step_id in self.items:
+            self.scroll.ensureWidgetVisible(self.items[step_id], 0, 6)
 
     def set_enabled(self, enabled):
         for item in self.items.values():
@@ -265,17 +225,25 @@ class StepSidebar(QFrame):
     def current(self):
         return self._current
 
+
+class SidebarRail(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.items = {}
+
     def paintEvent(self, event):
         """The rail behind the nodes (green under completed steps) and a faint wave in the lower corner."""
         super().paintEvent(event)
         painter = QPainter(self)
-        painter.setRenderHints(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.fillRect(event.rect(), QColor(theme.SIDEBAR_BG))
         for upper, lower in zip(NAV_ORDER, NAV_ORDER[1:], strict=False):
             start = self.items[upper].node_center()
             end = self.items[lower].node_center()
             done = self.items[upper].state == StepState.DONE
             painter.setPen(QPen(QColor(theme.SUCCESS if done else theme.RAIL), 2))
             painter.drawLine(start, end)
+        painter.setClipRect(self.rect().adjusted(0, self.items[NAV_ORDER[-1]].geometry().bottom() + 5, 0, 0))
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(23, 86, 204, 14))
         width, height = self.width(), self.height()

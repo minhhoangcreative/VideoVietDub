@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from videovietdub.ui import icons, theme, widgets
@@ -41,6 +41,17 @@ class ElideLabel(QLabel):
         self._full_text = text
         self.setToolTip(text)
         self._elide()
+        self.updateGeometry()
+
+    def sizeHint(self):
+        margins = self.contentsMargins()
+        return QSize(
+            self.fontMetrics().horizontalAdvance(self._full_text) + margins.left() + margins.right() + 2,
+            super().sizeHint().height(),
+        )
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
 
     def full_text(self):
         return self._full_text

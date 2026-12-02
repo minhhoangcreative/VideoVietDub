@@ -82,7 +82,6 @@ class SpeakerDialog(WorkspaceDialog):
     def __init__(self, project, part, catalog, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Người nói và giọng đoạn")
-        self.setModal(True)
         self.speakers = dict(project.speakers)
         self.catalog = dict(catalog)
         self._active = ""

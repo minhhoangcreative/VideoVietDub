@@ -139,7 +139,6 @@ QFrame#WarningBanner {{ background: {WARNING_LIGHT}; border-radius: {RADIUS_CONT
 QFrame#WarningBanner QLabel {{ color: {WARNING}; background: transparent; }}
 QFrame#SummaryBox {{ background: {ROW_ALT}; border: 1px solid {BORDER}; border-radius: {RADIUS_CONTROL}px; }}
 QFrame#NavItem {{ background: transparent; border-radius: {RADIUS_NAV}px; }}
-QFrame#NavItem[active="true"] {{ background: {PRIMARY_LIGHT}; }}
 QFrame#NavItem QLabel {{ background: transparent; }}
 QFrame#NavItem QLabel#StepName[active="true"] {{ color: {PRIMARY}; }}
 QFrame#Divider[row="true"] {{ color: {BORDER}; background: {BORDER}; max-height: 1px; min-height: 1px; border: none; }}
@@ -166,7 +165,10 @@ QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus {{ border-color: {PRIMARY}; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
 QDoubleSpinBox:disabled {{ background: {DISABLED}; color: {MUTED}; }}
-QDoubleSpinBox#SpeedInput {{ min-height: 30px; padding: 0 8px; }}
+QDoubleSpinBox#SpeedInput, QSpinBox#LevelInput, QLineEdit#TimestampInput {{ min-height: 30px; padding: 0 8px; }}
+QDoubleSpinBox#SpeedInput::up-button, QDoubleSpinBox#SpeedInput::down-button,
+QSpinBox#LevelInput::up-button, QSpinBox#LevelInput::down-button {{ subcontrol-origin: padding; width: 0; }}
+QSlider:horizontal {{ min-height: 20px; }}
 QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {RAIL}; }}
 QSlider::sub-page:horizontal {{ border-radius: 2px; background: {PRIMARY}; }}
 QSlider::handle:horizontal {{ background: {PRIMARY}; border: 1px solid {SURFACE}; border-radius: 7px;
@@ -174,6 +176,7 @@ QSlider::handle:horizontal {{ background: {PRIMARY}; border: 1px solid {SURFACE}
 QSlider::handle:horizontal:disabled {{ background: {MUTED}; }}
 QLineEdit {{ padding-left: 40px; }}
 QLineEdit[leadingIcon="false"] {{ padding-left: 14px; }}
+QAbstractSpinBox QLineEdit {{ min-height: 0; padding: 0; border: none; background: transparent; }}
 QComboBox::drop-down {{ border: none; width: {CONTROL_HEIGHT}px; }}
 QComboBox::down-arrow {{ image: url({_icon("chevron-down.tint.svg")}); width: 16px; height: 16px; }}
 QComboBox QAbstractItemView {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CONTROL}px;
@@ -205,6 +208,9 @@ QCheckBox::indicator {{ width: 18px; height: 18px; border: 1px solid {BORDER}; b
 QCheckBox::indicator:checked {{ background: {PRIMARY}; border-color: {PRIMARY};
               image: url({_icon("check.tint.svg")}); }}
 QCheckBox::indicator:disabled {{ background: {DISABLED}; }}
+QDoubleSpinBox#SpeedInput::up-button, QDoubleSpinBox#SpeedInput::down-button,
+QSpinBox#LevelInput::up-button, QSpinBox#LevelInput::down-button {{ subcontrol-origin: padding; width: 0; }}
+QSlider:horizontal {{ min-height: 20px; }}
 QSlider::groove:horizontal {{ height: 6px; background: #E4EBF7; border-radius: 3px; }}
 QSlider::handle:horizontal {{ width: 18px; margin: -6px 0; border-radius: 9px; background: {SURFACE};
               border: 2px solid {PRIMARY}; }}

@@ -17,7 +17,6 @@ class ShorteningDialog(WorkspaceDialog):
     def __init__(self, current, suggested, timing, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Gợi ý rút gọn")
-        self.setModal(True)
         self.suggested = suggested
         layout = QVBoxLayout(self)
         for label, text in (("Câu đang dùng", current), ("Câu gợi ý", suggested)):

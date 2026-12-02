@@ -24,7 +24,7 @@ class FramePreview(QWidget):
             self.setAccessibleName("Kéo chuột bao quanh vùng phụ đề cần đọc")
 
     def sizeHint(self):
-        return QSize(500, 250)
+        return QSize(500, 160 if self.region is not None else 250)
 
     def set_image(self, image):
         height, width = image.shape[:2]

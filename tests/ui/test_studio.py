@@ -144,14 +144,46 @@ def test_sidebar_shows_step_states(studio):
     assert items[StepId.EXPORT].state == StepState.DONE
     studio.show_progress(Progress("voice", "x"), "error")
     assert items[StepId.REVIEW].state == StepState.ERROR
-    assert studio.window.activity.status_label.text() == "x"
+    assert studio.window.activity.status_label.full_text() == "x"
+
+
+def test_sidebar_aligns_states_and_scrolls_to_export(studio, qtbot):
+    sidebar = studio.window.sidebar
+    sidebar.setFixedHeight(230)
+    scrollbar = sidebar.scroll.verticalScrollBar()
+    qtbot.waitUntil(lambda: scrollbar.maximum() > 0)
+    export = sidebar.items[StepId.EXPORT]
+    studio.window.show_page(StepId.EXPORT)
+    qtbot.waitUntil(lambda: scrollbar.value() > 0)
+    initial = export.node.geometry()
+    studio.show_progress(Progress("export", "Đang xuất"), "running")
+    assert export.node.geometry() == initial
+    for item in sidebar.items.values():
+        assert item.node.geometry().center().y() == item.icon_label.geometry().center().y()
+        assert item.name_label.geometry().contains(item.name_label.x(), item.node.geometry().center().y())
+        assert item.name_label.x() == item.state_label.x()
+
+
+def test_narrow_window_preserves_header_and_progress_controls(studio, qtbot):
+    window = studio.window
+    window.resize(760, 440)
+    title = window.header.findChild(QLabel, "AppName")
+    qtbot.waitUntil(lambda: title.width() >= title.fontMetrics().horizontalAdvance(title.text()))
+    assert window.header.new_window_button.accessibleName() == "Cửa sổ mới"
+    text = "Đang chuẩn bị dữ liệu và nạp mô hình nhận diện phụ đề tiếng Việt để kiểm tra " * 4
+    studio.show_progress(Progress("preview", text, 0.5), "running")
+    status = window.activity.status_label
+    qtbot.waitUntil(lambda: status.text().endswith("…"))
+    assert status.toolTip() == text
+    assert window.activity.rect().contains(window.activity.progress.geometry())
+    assert window.activity.rect().contains(window.activity.next_button.geometry())
 
 
 def test_preview_updates_do_not_touch_the_sidebar(studio):
     before = {key: item.state for key, item in studio.window.sidebar.items.items()}
     studio.show_progress(Progress("preview", "Đã mở bản nghe thử"), "idle")
     assert {key: item.state for key, item in studio.window.sidebar.items.items()} == before
-    assert studio.window.activity.status_label.text() == "Đã mở bản nghe thử"
+    assert studio.window.activity.status_label.full_text() == "Đã mở bản nghe thử"
 
 
 def test_analyzed_navigates_to_review_when_complete(studio, ready_project, monkeypatch):
@@ -371,7 +403,7 @@ def test_sample_and_part_previews_play_audio(studio, ready_project, monkeypatch,
     settled(qtbot, studio)
     assert len(calls) == 4 and part.tts_revisions
     assert calls[-1] == (("edge", "Hoài Mỹ"), "Xin chào.")
-    assert studio.window.activity.status_label.text() == "Đã tạo lại giọng cho đoạn đã chọn"
+    assert studio.window.activity.status_label.full_text() == "Đã tạo lại giọng cho đoạn đã chọn"
 
 
 def test_play_source_uses_audio_preview(studio, ready_project, monkeypatch, qtbot):
@@ -389,7 +421,7 @@ def test_play_source_uses_audio_preview(studio, ready_project, monkeypatch, qtbo
     studio.review.play_button.click()
     settled(qtbot, studio)
     assert seen == [(0, 1)] and studio.played[-1].name == "preview.wav"
-    assert studio.window.activity.status_label.text() == "Đã mở đoạn gốc từ 00:00.0"
+    assert studio.window.activity.status_label.full_text() == "Đã mở đoạn gốc từ 00:00.0"
 
 
 # --- processing options and prompts ---------------------------------------------------------------------
@@ -462,7 +494,7 @@ def test_start_project_runs_the_pipeline(studio, pending_project, monkeypatch, q
     assert studio.window.current_page().step_id == StepId.REVIEW
     assert pending_project.tts_provider == "edge" and pending_project.voice == "Hoài Mỹ"
     assert studio.window.new_window_button.isEnabled()
-    assert studio.window.activity.status_label.text() == "Bản nháp sẵn sàng để duyệt"
+    assert studio.window.activity.status_label.full_text() == "Bản nháp sẵn sàng để duyệt"
 
 
 def test_retry_uses_the_translator_and_mode(studio, pending_project, monkeypatch, qtbot):
@@ -484,7 +516,7 @@ def test_retry_uses_the_translator_and_mode(studio, pending_project, monkeypatch
     settled(qtbot, studio)
     assert seen == [(True, "m2m100")]
     assert errors and "Xử lý thất bại" in errors[0]
-    assert studio.window.activity.status_label.text() == "Thao tác bị gián đoạn"
+    assert studio.window.activity.status_label.full_text() == "Thao tác bị gián đoạn"
 
 
 def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypatch, qtbot):
@@ -508,7 +540,7 @@ def test_cancel_keeps_the_interrupted_project(studio, pending_project, monkeypat
     studio.window.activity.cancel_button.click()
     settled(qtbot, studio)
     assert studio.session.project is pending_project
-    assert studio.window.activity.status_label.text() == "Đã hủy tác vụ"
+    assert studio.window.activity.status_label.full_text() == "Đã hủy tác vụ"
     assert not studio.window.activity.cancel_button.isVisible()  # no longer cancellable: the button hides
 
 
@@ -564,6 +596,8 @@ def test_audio_mix_dialog_saves_only_on_acceptance(studio, ready_project, tmp_pa
     studio.analyzed((ready_project, "", []))
     studio.export_page.audio_button.click()
     dialog = studio.task_dialog
+    assert not dialog.isWindow()
+    assert dialog.voice_db.lineEdit().width() >= dialog.voice_db.fontMetrics().horizontalAdvance("0 dB")
     dialog.mode.setCurrentIndex(dialog.mode.findData("track"))
     track = tmp_path / "my-track.wav"
     track.touch()
@@ -617,7 +651,8 @@ def test_shortening_requires_acceptance_and_can_preview(studio, ready_project, q
     studio.timing_report.shorten_button.click()
     settled(qtbot, studio)
     dialog = studio.window.findChild(ShorteningDialog)
-    assert dialog.isVisible() and ready_project.segments[0].vietnamese == line
+    assert dialog.isVisible() and not dialog.isWindow()
+    assert ready_project.segments[0].vietnamese == line
     dialog.preview.click()
     settled(qtbot, studio)
     assert studio.played[-1].name == "preview-vi.wav" and "1,25×" in dialog.info.text()
@@ -657,7 +692,7 @@ def test_export_runs_and_reports_output(studio, ready_project, tmp_path, monkeyp
     settled(qtbot, studio)
     assert studio.export_dir == target and studio.export_page.output_label.isVisibleTo(studio.export_page)
     assert studio.window.sidebar.items[StepId.EXPORT].state == StepState.DONE
-    assert studio.window.activity.status_label.text() == "Đã xuất MP3, MP4, SRT và báo cáo"
+    assert studio.window.activity.status_label.full_text() == "Đã xuất MP3, MP4, SRT và báo cáo"
     # Editing after export returns the step rail to the review state.
     studio.review.editor.setPlainText("Sửa sau xuất")
     assert studio.stage == "review"
@@ -840,6 +875,87 @@ def test_workspace_preserves_review_selection_after_back(studio, ready_project):
     assert not studio.window.tools.panels
     assert studio.window.sidebar.isVisible()
     assert studio.selected == 1 and studio.review.editor_text() == "Bạn khỏe không?"
+
+
+def test_ocr_progress_and_errors_stay_in_the_workspace(studio, ready_project, qtbot, monkeypatch):
+    from threading import Event
+
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from videovietdub.core.subtitle_ocr import DEFAULT_AREA
+    from videovietdub.runtime import PipelineError
+
+    size = (640, 360)
+    image = np.zeros((360, 640, 3), dtype=np.uint8)
+    monkeypatch.setattr(studio, "open_export_preview", lambda _project, ready: ready((image, size, 0.0)))
+    monkeypatch.setattr(studio_module, "OCR_ASSETS", ())
+    finished = Event()
+
+    def scan(project, area, start, end, progress, cancel, download):
+        progress(Progress("preview", "Đang chạy OCR", 0.5))
+        finished.wait(5)
+        raise PipelineError("Không đọc được model OCR.")
+
+    monkeypatch.setattr(studio_module, "scan_subtitles", scan)
+    studio.analyzed((ready_project, "", []))
+    studio.open_ocr()
+    dialog = studio.task_dialog
+    assert not dialog.isWindow() and studio.window.tools.panels[-1][0] is dialog
+    dialog.scan_requested.emit(DEFAULT_AREA, 0.0, 2.0)
+    qtbot.waitUntil(lambda: "Đang chạy OCR" in dialog.note.text())
+    assert dialog.cancel_task.isVisible() and QApplication.activeModalWidget() is None
+    finished.set()
+    settled(qtbot, studio)
+    assert studio.window.notice.text.text() == "Không đọc được model OCR."
+    assert QApplication.activeModalWidget() is None
+
+
+def test_batch_worker_and_cancel_run_inside_the_workspace(studio, qtbot, monkeypatch):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from videovietdub.core import translation
+    from videovietdub.core.batch import BatchStore
+    from videovietdub.runtime import TaskCancelled
+    from videovietdub.ui.dialogs import batch
+
+    def transcribe(job, progress, cancel):
+        progress(Progress("transcribe", "Đang chạy model", 0.4))
+        if cancel.wait(5):
+            raise TaskCancelled()
+        raise AssertionError("The in-app Queue cancel button did not stop the worker")
+
+    monkeypatch.setattr(batch, "run_batch_job", transcribe)
+    monkeypatch.setattr(translation, "pending_downloads", lambda: ["TranslateGemma"])
+    studio.translator = "gemma"
+    studio.open_batch()
+    dialog = studio.window.tools.panels[-1][0]
+    competing = BatchStore()
+    assert not competing.lock.acquire(blocking=False)
+    assert not dialog.isWindow() and QApplication.activeModalWidget() is None
+    dialog.links.setPlainText("https://www.bilibili.com/video/BV12W421A7tU")
+    dialog.add_links.click()
+    notice = studio.window.notice
+    consent = []
+
+    def accept_download():
+        consent.append((notice.isVisible(), QApplication.activeModalWidget()))
+        notice.finish(True)
+
+    QTimer.singleShot(0, accept_download)
+    dialog.start_button.click()
+    assert consent == [(True, None)]
+    qtbot.waitUntil(lambda: dialog.bar.value() == 40)
+    assert "Đang chạy model" in dialog.status.text()
+    assert QApplication.activeModalWidget() is None
+    dialog.cancel_button.click()
+    qtbot.waitUntil(lambda: not dialog.running)
+    assert dialog.jobs[0].state == "cancelled"
+    studio.window.tools.back.click()
+    assert not studio.window.tools.panels
+    assert competing.lock.acquire(blocking=False)
+    competing.lock.release()
 
 
 def test_confirmation_and_error_use_the_main_window(studio):

@@ -12,7 +12,7 @@ from tempfile import TemporaryFile
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QDialog
 
 from videovietdub.core import (
     MAX_TEMPO,
@@ -472,13 +472,12 @@ class Studio(QObject):
         def closed(_result):
             if self.task_dialog is dialog:
                 self.task_dialog = None
-            dialog.deleteLater()
 
         self.task_dialog = dialog
         self.runner.busyChanged.connect(dialog.set_busy)
         dialog.cancel_requested.connect(self.cancel_task)
         dialog.finished.connect(closed)
-        dialog.open()
+        self.window.tools.push(dialog)
 
     def open_speaker_dialog(self):
         project = self.session.project
@@ -841,7 +840,7 @@ class Studio(QObject):
         LOG.error(
             "Stage %s | %s | %s",
             stage,
-            self.window.activity.status_label.text(),
+            self.window.activity.status_label.full_text(),
             self.window.activity.detail_label.full_text(),
         )
         self.show_progress(Progress(stage, "Thao tác bị gián đoạn", detail="Mở Nhật ký để xem chi tiết lỗi."), "error")
@@ -852,7 +851,7 @@ class Studio(QObject):
         project = self.session.project
         if project is not None:
             LOG.error("Project %s | %s | %s", project.title, project.origin, label)
-        prompts.error(QApplication.activeModalWidget() or self.window, label)
+        prompts.error(self.window, label)
 
     def open_logs(self):
         panels = self.window.tools.panels
@@ -1040,12 +1039,13 @@ class Studio(QObject):
         self.analyzed((project, "", []))
 
     def open_batch(self):
-        if self.runner.busy:
+        if self.runner.busy or self.window.tools.panels:
             return
         self.store_edit()
         if not self.session.save_now():
             return
         store = BatchStore()
+        embedded = False
         try:
             if not store.lock.acquire(blocking=False):
                 prompts.info(self.window, "Hàng đợi đang mở ở cửa sổ khác.")
@@ -1059,13 +1059,18 @@ class Studio(QObject):
                 voice=self.voice,
             )
             dialog = BatchDialog(store, jobs, defaults, self.choose_download_translator, self.window)
-            result = dialog.exec()
+            self.window.tools.push(dialog)
+            dialog.finished.connect(lambda result: self.batch_closed(store, dialog, result))
+            embedded = True
         except (OSError, PipelineError) as error:
             LOG.exception("Could not open batch")
             self.show_error(f"Không mở được hàng đợi.\n{error}")
-            return
         finally:
-            store.lock.release()
+            if not embedded:
+                store.lock.release()
+
+    def batch_closed(self, store, dialog, result):
+        store.lock.release()
         if result == QDialog.Accepted and dialog.project_file is not None:
             try:
                 project = Project.load(dialog.project_file)
@@ -1450,7 +1455,7 @@ class Studio(QObject):
 
         dialog.finished.connect(forget)
         self.timing_report = dialog
-        dialog.open()
+        self.window.tools.push(dialog)
 
     def suggest_shorter_line(self, timing):
         if self.runner.busy:
@@ -1538,12 +1543,11 @@ class Studio(QObject):
         def close(_result):
             nonlocal active
             active = False
-            dialog.deleteLater()
 
         dialog.preview_requested.connect(preview)
         dialog.accepted.connect(apply)
         dialog.finished.connect(close)
-        dialog.open()
+        self.window.tools.push(dialog)
 
     def jump_to_segment(self, index):
         if self.session.project is None or self.runner.busy:

@@ -34,7 +34,6 @@ class AudioMixDialog(WorkspaceDialog):
         self.can_preview = can_preview
         self._busy = False
         self.setWindowTitle("Âm thanh nền")
-        self.setModal(True)
         layout = QVBoxLayout(self)
         self.form = QWidget()
         form = QFormLayout(self.form)
@@ -70,12 +69,12 @@ class AudioMixDialog(WorkspaceDialog):
             ("Âm lượng nền", self.background_db, -36, 0, mix.background_db),
             ("Giảm nền khi có lời", self.duck_db, 0, 36, mix.duck_db),
         ):
+            field.setObjectName("LevelInput")
             field.setRange(low, high)
             field.setValue(value)
             field.setSuffix(" dB")
             field.setButtonSymbols(QSpinBox.NoButtons)
             field.setAlignment(Qt.AlignCenter)
-            field.setMaximumWidth(92)
             field.setAccessibleName(label)
             slider = QSlider(Qt.Horizontal)
             slider.setAccessibleName(label)
@@ -90,6 +89,10 @@ class AudioMixDialog(WorkspaceDialog):
             level_layout.addWidget(slider, 1)
             level_layout.addWidget(field)
             form.addRow(label, level)
+
+        level_width = max(field.sizeHint().width() for field in self.sliders)
+        for field in self.sliders:
+            field.setMinimumWidth(level_width)
 
         self.note = widgets.muted_label("")
         self.note.setWordWrap(True)

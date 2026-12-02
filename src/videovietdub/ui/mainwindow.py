@@ -113,6 +113,7 @@ class MainWindow(QMainWindow):
 
     def show_tools(self, opened):
         self.content.setCurrentWidget(self.tools if opened else self.stack)
+        self.project_header.setVisible(not opened)
         self.set_sidebar_visible(self.header.sidebar_button.isChecked())
         studio = getattr(self, "studio", None)
         busy = bool(studio and studio.runner.busy)

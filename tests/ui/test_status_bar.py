@@ -29,7 +29,7 @@ def test_alias_keeps_the_old_name():
 
 def test_idle_state_is_ready(bar):
     bar.show_progress(Progress("", "Sẵn sàng", detail="Dán liên kết video"), "idle")
-    assert bar.status_label.text() == "Sẵn sàng" and bar.detail_label.full_text() == "Dán liên kết video"
+    assert bar.status_label.full_text() == "Sẵn sàng" and bar.detail_label.full_text() == "Dán liên kết video"
     assert bar.state_icon.pixmap().isNull() is False
     assert bar.progress.isHidden() and bar.cancel_button.isHidden()
 
@@ -51,7 +51,7 @@ def test_done_and_error_states(bar):
     bar.show_progress(Progress("export", "Đã xuất", 1), "done")
     assert bar.percent_label.text() == "100%" and bar.progress.isVisible()
     bar.show_progress(Progress("voice", "Thao tác bị gián đoạn", detail="xem thông báo"), "error")
-    assert bar.status_label.text() == "Thao tác bị gián đoạn" and bar.detail_label.full_text() == "xem thông báo"
+    assert bar.status_label.full_text() == "Thao tác bị gián đoạn" and bar.detail_label.full_text() == "xem thông báo"
 
 
 def test_cancel_button_follows_state(bar, qtbot):

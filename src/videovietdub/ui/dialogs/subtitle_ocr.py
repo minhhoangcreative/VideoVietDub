@@ -63,16 +63,14 @@ class SubtitleOCRDialog(WorkspaceDialog):
         frame_actions = FlowLayout()
         self.stamp_label = widgets.muted_label(f"Khung tại {format_timestamp(stamp)}")
         frame_actions.addWidget(self.stamp_label)
-        self.add_button(frame_actions, "Vùng mặc định", lambda: self.preview.set_region(DEFAULT_AREA))
-        self.add_button(frame_actions, "Xem khung mốc đầu", self.show_start)
+        self.add_button(frame_actions, "Vùng mặc định", lambda: self.preview.set_region(DEFAULT_AREA), kind="compact")
+        self.add_button(frame_actions, "Xem khung mốc đầu", self.show_start, kind="compact")
         setup_layout.addLayout(frame_actions)
         times = FlowLayout()
         self.start = self.time_input(times, "Từ mốc", 0)
         self.end = self.time_input(times, "Đến mốc", project.duration)
+        self.add_button(times, "Quét phụ đề", self.scan, kind="primary")
         setup_layout.addLayout(times)
-        scan_actions = FlowLayout()
-        self.add_button(scan_actions, "Quét phụ đề", self.scan, kind="primary")
-        setup_layout.addLayout(scan_actions)
         self.stack.addWidget(setup)
 
         compare = QWidget()
@@ -102,11 +100,10 @@ class SubtitleOCRDialog(WorkspaceDialog):
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.PlainText)
         layout.addWidget(self.note)
-        footer = FlowLayout()
-        self.cancel_task = self.add_button(footer, "Hủy tác vụ", self.cancel_requested)
+        self.cancel_task = widgets.button("Hủy tác vụ", "x", kind="compact")
+        self.cancel_task.clicked.connect(self.cancel_requested)
         self.cancel_task.hide()
-        self.close_button = self.add_button(footer, "Đóng", self.reject)
-        layout.addLayout(footer)
+        layout.addWidget(self.cancel_task, 0, Qt.AlignLeft)
         available = self.screen().availableGeometry()
         self.resize(min(940, available.width() - 38), min(560, available.height() - 64))
 
@@ -121,6 +118,7 @@ class SubtitleOCRDialog(WorkspaceDialog):
     def time_input(layout, label, stamp):
         text = widgets.muted_label(label)
         field = QLineEdit(format_timestamp(stamp))
+        field.setObjectName("TimestampInput")
         field.setAccessibleName(label)
         field.setMaximumWidth(116)
         text.setBuddy(field)
@@ -228,7 +226,6 @@ class SubtitleOCRDialog(WorkspaceDialog):
     def set_busy(self, value):
         self.busy = value
         self.stack.setEnabled(not value)
-        self.close_button.setEnabled(not value)
         self.cancel_task.setVisible(value)
 
     def show_progress(self, update):

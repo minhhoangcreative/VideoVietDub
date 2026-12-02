@@ -57,6 +57,9 @@ class BatchDialog(WorkspaceDialog):
         entry_actions = FlowLayout()
         self.add_links = self.add_button(entry_actions, "Thêm link", self.add_links_from_text, "link")
         self.add_files = self.add_button(entry_actions, "Thêm video trên máy…", self.choose_files, "upload")
+        self.start_button = self.add_button(entry_actions, "Chạy hàng đợi", self.start, "play", kind="primary")
+        self.pause_button = self.add_button(entry_actions, "Tạm dừng sau mục này", self.pause, "clock")
+        self.cancel_button = self.add_button(entry_actions, "Hủy mục", self.cancel_selected, "x")
         layout.addLayout(entry_actions)
 
         self.table = QTableWidget(0, 3)
@@ -70,7 +73,6 @@ class BatchDialog(WorkspaceDialog):
         self.table.verticalHeader().hide()
         self.table.itemSelectionChanged.connect(self.controls)
         self.table.cellDoubleClicked.connect(lambda *_: self.open_selected())
-        layout.addWidget(self.table, 1)
 
         self.status = widgets.muted_label("Mỗi video dừng ở Chờ duyệt để bạn kiểm tra trước khi xuất.")
         self.status.setWordWrap(True)
@@ -80,19 +82,14 @@ class BatchDialog(WorkspaceDialog):
         self.bar.setMaximum(100)
         self.bar.hide()
         layout.addWidget(self.bar)
+        layout.addWidget(self.table, 1)
 
         job_actions = FlowLayout()
         self.open_button = self.add_button(job_actions, "Mở dự án", self.open_selected, "folder-open")
         self.retry_button = self.add_button(job_actions, "Thử lại mục", self.retry_selected, "refresh-cw")
-        self.cancel_button = self.add_button(job_actions, "Hủy mục", self.cancel_selected, "x")
         self.log_button = self.add_button(job_actions, "Chi tiết lỗi", self.open_log, "file-text")
         self.remove_button = self.add_button(job_actions, "Xóa khỏi hàng đợi", self.remove_selected, "trash-2")
         layout.addLayout(job_actions)
-        actions = FlowLayout()
-        self.start_button = self.add_button(actions, "Chạy hàng đợi", self.start, "play", kind="primary")
-        self.pause_button = self.add_button(actions, "Tạm dừng sau mục này", self.pause, "clock")
-        self.add_button(actions, "Đóng", self.reject)
-        layout.addLayout(actions)
 
         available = self.screen().availableGeometry()
         self.resize(min(920, available.width() - 44), min(560, available.height() - 66))

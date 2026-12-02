@@ -34,7 +34,9 @@ class StatusBar(QFrame):
         self.state_icon = QLabel()
         self.state_icon.setFixedSize(20, 20)
         layout.addWidget(self.state_icon)
-        self.status_label = widgets.activity_label("Sẵn sàng")
+        self.status_label = ElideLabel("Sẵn sàng")
+        self.status_label.setObjectName("Activity")
+        self.status_label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         layout.addWidget(self.status_label)
         separator = widgets.divider(horizontal=False)
         separator.setFixedHeight(22)
@@ -109,7 +111,7 @@ class StatusBar(QFrame):
 
     def show_progress(self, update: Progress, state="running"):
         """Mirrors the former progress bar: indeterminate while connecting or loading, else a percentage."""
-        self.status_label.setText(update.label)
+        self.status_label.set_text(update.label)
         self.detail_label.set_text(update.detail)
         name, color = STATE_ICONS.get(state, STATE_ICONS["running"])
         self.state_icon.setPixmap(icons.pixmap(name, color, 20))
