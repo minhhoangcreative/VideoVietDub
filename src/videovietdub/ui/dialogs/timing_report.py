@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QVBoxLayout
 
 from videovietdub.ui import theme, widgets
 from videovietdub.ui.models import TimingReportModel
 from videovietdub.ui.pages.base import make_table, text_width
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
-class TimingReportDialog(QDialog):
+class TimingReportDialog(WorkspaceDialog):
     jump_to = Signal(int)
     shorten_requested = Signal(object)
 
@@ -21,11 +22,10 @@ class TimingReportDialog(QDialog):
         self.setModal(False)
         self.model = TimingReportModel(project, results, self)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(theme.SPACING["xxl"], theme.SPACING["lg"], theme.SPACING["xxl"], theme.SPACING["lg"])
-        layout.setSpacing(theme.SPACING["lg"])
+        layout.setContentsMargins(12, 4, 12, 8)
+        layout.setSpacing(theme.SPACING["sm"])
         heading = f"{self.model.errors} đoạn cần chỉnh · {len(self.model.rows) - self.model.errors} đoạn khớp"
-        layout.addWidget(widgets.card_header("clock", "Kiểm tra độ dài", heading)[0])
-        layout.addWidget(widgets.divider())
+        layout.addWidget(widgets.muted_label(heading))
         self.table = make_table()
         self.table.setModel(self.model)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
@@ -33,11 +33,8 @@ class TimingReportDialog(QDialog):
             self.table.horizontalHeader().resizeSection(column, text_width(self, text, 110))
         self.table.selectionModel().currentRowChanged.connect(self._describe)
         self.table.doubleClicked.connect(lambda _index: self.jump())
-        layout.addWidget(self.table)
         self.detail_label = widgets.info_banner(self.model.INSTRUCTION)
-        layout.addWidget(self.detail_label)
         buttons = QHBoxLayout()
-        buttons.addStretch(1)
         close = widgets.button("Đóng")
         close.clicked.connect(self.reject)
         go = widgets.button("Đến đoạn", "arrow-right", kind="primary")
@@ -46,9 +43,12 @@ class TimingReportDialog(QDialog):
         self.shorten_button.setEnabled(False)
         self.shorten_button.clicked.connect(self.shorten)
         buttons.addWidget(self.shorten_button)
-        buttons.addWidget(close)
         buttons.addWidget(go)
+        buttons.addStretch(1)
+        buttons.addWidget(close)
         layout.addLayout(buttons)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.detail_label)
         available = self.screen().availableGeometry()
         self.resize(min(820, available.width() - 32), min(520, available.height() - 48))
         if self.model.rows:

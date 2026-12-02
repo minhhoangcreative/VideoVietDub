@@ -18,7 +18,7 @@ LOG = logging.getLogger(__name__)
 
 
 def prepare_source(project, path, progress=None, *, cancel=None):
-    """Normalises the download into source.mp4: H.264 + AAC, so the MP4 export can copy the video stream."""
+    """Normalize the container while keeping MP4-compatible video bitstreams intact."""
     import av
 
     with av.open(str(path)) as container:
@@ -26,7 +26,7 @@ def prepare_source(project, path, progress=None, *, cancel=None):
             raise PipelineError("Tệp nguồn cần có hình ảnh và âm thanh.")
         video = container.streams.video[0]
         audio = container.streams.audio[0]
-        copy_video = video.codec_context.name == "h264" and video.codec_context.pix_fmt == "yuv420p"
+        copy_video = video.codec_context.codec.canonical_name in {"h264", "hevc", "av1", "vp9", "mpeg4"}
         audio_options = (
             ["-c:a", "copy"]
             if audio.codec_context.name == "aac"
@@ -80,6 +80,10 @@ def prepare_source(project, path, progress=None, *, cancel=None):
     with av.open(str(project.video)) as container:
         video = container.streams.video[0]
         audio = container.streams.audio[0]
+        project.source_quality = f"{video.width} × {video.height}"
+        if video.average_rate:
+            project.source_quality += f" · {float(video.average_rate):g} fps"
+        project.source_quality += f" · {video.codec_context.codec.canonical_name.upper()}"
         if video.duration is not None:
             project.duration = float(video.duration * video.time_base)
         elif container.duration:

@@ -4,7 +4,6 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
-    QDialog,
     QDialogButtonBox,
     QHeaderView,
     QTableWidget,
@@ -15,13 +14,14 @@ from PySide6.QtWidgets import (
 from videovietdub.core.segment_edit import format_edit_time
 from videovietdub.core.subtitles import cue_text
 from videovietdub.ui import widgets
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
 def _span(start, end):
     return f"{format_edit_time(start)} → {format_edit_time(end)}"
 
 
-class SubtitleImportDialog(QDialog):
+class SubtitleImportDialog(WorkspaceDialog):
     def __init__(self, project, cues, matches, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Duyệt nội dung SRT")

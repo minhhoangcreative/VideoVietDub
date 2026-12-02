@@ -19,9 +19,10 @@ from videovietdub.core.glossary import apply_terms, missing_terms, validate_glos
 from videovietdub.core.models import GlossaryEntry
 from videovietdub.runtime import PipelineError, format_timestamp
 from videovietdub.ui import widgets
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
-class GlossaryPreview(QDialog):
+class GlossaryPreview(WorkspaceDialog):
     def __init__(self, rows, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Xem trước thay đổi thuật ngữ")
@@ -69,7 +70,7 @@ class GlossaryPreview(QDialog):
         }
 
 
-class GlossaryDialog(QDialog):
+class GlossaryDialog(WorkspaceDialog):
     def __init__(self, project, selected, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Thuật ngữ dự án")

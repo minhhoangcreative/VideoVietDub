@@ -13,7 +13,7 @@ from videovietdub.runtime.paths import APP_ROOT
 LOG = logging.getLogger(__name__)
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 BILIBILI_HOSTS = {"bilibili.com", "www.bilibili.com", "m.bilibili.com"}
-VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".flv", ".3gp"}
+VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".flv", ".3gp", ".mov", ".ts"}
 
 
 def _parse_video_link(value):
@@ -116,6 +116,10 @@ def download_video(url, folder, progress, *, cancel=None):
             detail = f"{received / 1024**2:.1f} MB đã tải"
             if event.get("speed"):
                 detail += f"   ·   {event['speed'] / 1024**2:.1f} MB/s"
+            if info.get("width") and info.get("height"):
+                detail += f"   ·   {info['width']} × {info['height']}"
+                if info.get("fps"):
+                    detail += f" · {info['fps']:g} fps"
             progress(Progress("source", f"Đang tải {stream}", received / total if total else None, detail))
         elif event["status"] == "finished":
             progress(Progress("source", f"Đã tải {stream}", 1, "Có thể cần ghép hình và tiếng sau khi tải."))
@@ -132,15 +136,19 @@ def download_video(url, folder, progress, *, cancel=None):
         "fragment_retries": 3,
         "concurrent_fragment_downloads": 4,
         "ffmpeg_location": ffmpeg_path(),
-        "format": "bv[height<=720][ext=mp4][vcodec^=avc]+ba[ext=m4a]/"
-        "b[height<=720][ext=mp4]/bv[height<=720]+ba/b[height<=720]/bv+ba/b",
-        "merge_output_format": "mp4/mkv",
+        "format": "bv*+ba/b",
+        "format_sort": ["res", "fps", "hdr:12", "vbr", "lang", "asr", "abr"],
+        "format_sort_force": True,
+        "check_formats": "selected",
+        "merge_output_format": "mkv",
         "outtmpl": str(folder / "download.%(ext)s"),
         "match_filter": lambda info, *, incomplete: (
             "Ứng dụng chỉ xử lý video đã phát xong." if info.get("is_live") else None
         ),
     }
-    if not bilibili:
+    if bilibili:
+        options["http_chunk_size"] = 4 * 1024 * 1024
+    else:
         runtime, executable = find_javascript_runtime()
         options["js_runtimes"] = {runtime: {"path": executable}}
     progress(Progress("source", f"Đang kết nối {platform}"))

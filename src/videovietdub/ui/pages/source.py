@@ -117,9 +117,10 @@ class SourcePage(StepPage):
             return
         length = format_timestamp(project.duration)
         self.summary_title.setText(project.title)
+        quality = f"\nChất lượng nguồn: {project.source_quality}" if project.source_quality else ""
         self.summary_detail.setText(
             f"Nguồn: {project.origin}\nThời lượng: {length}  ·  {len(project.segments)} đoạn"
-            f"  ·  Ngôn ngữ: {language_label(project)}"
+            f"  ·  Ngôn ngữ: {language_label(project)}{quality}"
         )
         self.summary.show()
 

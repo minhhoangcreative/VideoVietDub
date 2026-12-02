@@ -1,16 +1,17 @@
 """Compare a suggested line and listen before accepting it."""
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
+from PySide6.QtWidgets import QDialogButtonBox, QVBoxLayout
 
 from videovietdub.core import MAX_TEMPO, format_speed
 from videovietdub.core.shortening import estimated_speed
 from videovietdub.runtime import format_timestamp
 from videovietdub.ui import widgets
 from videovietdub.ui.pages.base import make_textbox
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
-class ShorteningDialog(QDialog):
+class ShorteningDialog(WorkspaceDialog):
     preview_requested = Signal()
 
     def __init__(self, current, suggested, timing, parent=None):

@@ -855,6 +855,9 @@ class Studio(QObject):
         prompts.error(QApplication.activeModalWidget() or self.window, label)
 
     def open_logs(self):
+        panels = self.window.tools.panels
+        if panels and isinstance(panels[-1][0], LogDialog):
+            return
         dialog = LogDialog(self.last_error, self.window)
         dialog.latest_error_cleared.connect(self.clear_last_error)
         dialog.exec()
@@ -1402,10 +1405,10 @@ class Studio(QObject):
 
     def close_timing_report(self):
         dialog, self.timing_report = self.timing_report, None
-        if dialog is not None and dialog.isVisible():
-            dialog.close()
-            return True
-        return False
+        if dialog is None:
+            return False
+        dialog.reject()
+        return True
 
     def check_timing(self):
         project = self.session.project
@@ -1413,9 +1416,9 @@ class Studio(QObject):
             return
         if uses_online_voice(project) and not prompts.ask_ok_cancel(
             self.window,
-            "Kiểm tra độ dài",
             "Ứng dụng sẽ dùng Microsoft Edge TTS để tạo âm thanh cho các câu chưa có trong bộ nhớ đệm. "
             "Bạn có muốn kiểm tra toàn bộ bản dịch?",
+            "Kiểm tra độ dài",
         ):
             return
         self.close_timing_report()
@@ -1440,9 +1443,14 @@ class Studio(QObject):
         dialog = TimingReportDialog(project, results, self.window)
         dialog.jump_to.connect(self.jump_to_segment)
         dialog.shorten_requested.connect(self.suggest_shorter_line)
-        dialog.finished.connect(lambda _result: self.close_timing_report())
+
+        def forget(_result):
+            if self.timing_report is dialog:
+                self.timing_report = None
+
+        dialog.finished.connect(forget)
         self.timing_report = dialog
-        dialog.show()
+        dialog.open()
 
     def suggest_shorter_line(self, timing):
         if self.runner.busy:
@@ -1540,6 +1548,7 @@ class Studio(QObject):
     def jump_to_segment(self, index):
         if self.session.project is None or self.runner.busy:
             return
+        self.close_timing_report()
         self.review.select_row(index)
         self.show_page(StepId.REVIEW)
         self.selected = index

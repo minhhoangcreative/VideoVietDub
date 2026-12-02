@@ -69,6 +69,7 @@ class StatusBar(QFrame):
         layout.addWidget(self.prev_button)
         layout.addWidget(self.next_button)
         self._page = None
+        self._tool_open = False
         self._state = UiState()
         self.show_progress(
             Progress("", "Sẵn sàng", detail="Dán liên kết video hoặc chọn video có sẵn trên máy để bắt đầu."), "idle"
@@ -80,12 +81,17 @@ class StatusBar(QFrame):
         """Shows the ◀ / next-step buttons for ``page``; the first step has no ◀, the last no next."""
         self._page = page
         index = NAV_ORDER.index(page.step_id)
-        self.prev_button.setVisible(index > 0)
-        self.next_button.setVisible(index + 1 < len(NAV_ORDER))
+        self.prev_button.setVisible(not self._tool_open and index > 0)
+        self.next_button.setVisible(not self._tool_open and index + 1 < len(NAV_ORDER))
         if index + 1 < len(NAV_ORDER):
             self.next_button.setText(STAGE_LABELS[NAV_ORDER[index + 1]])
             self.next_button.setToolTip(f"Đến {STAGE_LABELS[NAV_ORDER[index + 1]]}")
         self.apply_state(self._state)
+
+    def set_tool_open(self, opened):
+        self._tool_open = opened
+        if self._page is not None:
+            self.set_page(self._page)
 
     def _go_back(self):
         if self._page is not None:

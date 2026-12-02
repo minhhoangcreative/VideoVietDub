@@ -6,7 +6,6 @@ from uuid import uuid4
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QDialogButtonBox,
     QFormLayout,
     QGroupBox,
@@ -22,6 +21,7 @@ from videovietdub.core.models import Speaker
 from videovietdub.runtime import format_timestamp
 from videovietdub.tts import PROVIDERS
 from videovietdub.ui import widgets
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
 class VoicePicker(QWidget):
@@ -75,7 +75,7 @@ class VoicePicker(QWidget):
         return key, (self.voice.currentData() or "") if key else ""
 
 
-class SpeakerDialog(QDialog):
+class SpeakerDialog(WorkspaceDialog):
     load_requested = Signal(str)
     cancel_requested = Signal()
 
@@ -214,7 +214,7 @@ class SpeakerDialog(QDialog):
         super().accept()
 
 
-class SpeakerGroupsDialog(QDialog):
+class SpeakerGroupsDialog(WorkspaceDialog):
     def __init__(self, project, groups, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Duyệt nhóm người nói · Thử nghiệm")

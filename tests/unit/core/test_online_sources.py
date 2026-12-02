@@ -50,6 +50,9 @@ def test_download_uses_node_only_for_youtube(tmp_path, monkeypatch, source, need
     class Downloader:
         def __init__(self, options):
             assert options["noplaylist"]
+            assert options["format"] == "bv*+ba/b"
+            assert options["format_sort"][:2] == ["res", "fps"]
+            assert options["check_formats"] == "selected"
             assert ("js_runtimes" in options) == needs_node
 
         def __enter__(self):

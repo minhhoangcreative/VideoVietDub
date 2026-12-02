@@ -5,7 +5,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
@@ -21,9 +20,10 @@ from videovietdub.core.models import AudioMix
 from videovietdub.core.separation import separated_background
 from videovietdub.runtime import PipelineError
 from videovietdub.ui import prompts, widgets
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
-class AudioMixDialog(QDialog):
+class AudioMixDialog(WorkspaceDialog):
     preview_requested = Signal(object)
     separate_requested = Signal()
     cancel_requested = Signal()

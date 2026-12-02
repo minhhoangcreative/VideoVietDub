@@ -107,6 +107,7 @@ class Project:
     audio_mix: AudioMix = field(default_factory=AudioMix)
     video_output: VideoOutput = field(default_factory=VideoOutput)
     last_export: str = ""
+    source_quality: str = ""
 
     @property
     def provider_key(self):

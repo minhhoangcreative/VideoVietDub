@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from videovietdub.runtime import data_dir
 from videovietdub.settings import FolderSettings
 from videovietdub.ui import prompts, theme, widgets
+from videovietdub.ui.workspace import WorkspaceDialog
 
 FIELDS = (
     ("workspace", "Thư mục làm việc", "folder-open", "Video nguồn, bản nháp và âm thanh của các dự án mới."),
@@ -23,7 +24,7 @@ FIELDS = (
 )
 
 
-class SettingsDialog(QDialog):
+class SettingsDialog(WorkspaceDialog):
     def __init__(self, folders: FolderSettings, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, True)  # so the dialog picks up the style sheet background

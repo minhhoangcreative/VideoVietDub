@@ -539,8 +539,7 @@ def test_timing_report_and_jump_to_segment(studio, ready_project, monkeypatch, q
     assert studio.selected == 1 and studio.review.editor_text() == "Bạn khỏe không?"
     assert studio.review.part_speed.input.value() == 2.0
     assert ready_project.segments[1].speech_speed is None and "Chưa khớp" in studio.review.speed_hint.text()
-    assert studio.close_timing_report() and studio.timing_report is None
-    assert not dialog.isVisible()
+    assert studio.timing_report is None and not dialog.isVisible()
     assert not studio.close_timing_report()
 
 
@@ -827,3 +826,38 @@ def test_rename_project(studio, ready_project, monkeypatch, qtbot):
     monkeypatch.setattr(prompts, "ask_text", lambda *a, **k: "")
     studio.window.project_header.rename_button.click()
     assert ready_project.title == "Tên mới"
+
+
+def test_workspace_preserves_review_selection_after_back(studio, ready_project):
+    studio.analyzed((ready_project, "", []))
+    studio.review.select_row(1)
+    studio.review.assign_speaker_action.trigger()
+    dialog = studio.task_dialog
+    assert studio.window.tools.panels[-1][0] is dialog
+    assert not dialog.isWindow()
+    assert not studio.window.sidebar.isVisible()
+    studio.window.tools.back.click()
+    assert not studio.window.tools.panels
+    assert studio.window.sidebar.isVisible()
+    assert studio.selected == 1 and studio.review.editor_text() == "Bạn khỏe không?"
+
+
+def test_confirmation_and_error_use_the_main_window(studio):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    window = studio.window
+    states = []
+
+    def decline():
+        states.append((window.notice.isVisible(), QApplication.activeModalWidget(), window.body.isEnabled()))
+        button = next(button for button in window.notice.findChildren(QPushButton) if button.text() == "Hủy")
+        button.click()
+
+    QTimer.singleShot(0, decline)
+    assert prompts.ask_ok_cancel(window, "Xác nhận nội dung", "Xuất tệp") is False
+    assert states == [(True, None, False)]
+    assert window.body.isEnabled() and not window.notice.isVisible()
+    studio.show_error("Không đọc được video.")
+    assert window.notice.isVisible() and window.notice.text.text() == "Không đọc được video."
+    assert QApplication.activeModalWidget() is None

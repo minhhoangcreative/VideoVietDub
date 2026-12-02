@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QVBoxLayout
 
 from videovietdub.core import Project
 from videovietdub.ui import theme, widgets
 from videovietdub.ui.models import RecentProjectsModel
 from videovietdub.ui.pages.base import make_table
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
-class OpenProjectDialog(QDialog):
+class OpenProjectDialog(WorkspaceDialog):
     def __init__(self, projects, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, True)  # so the dialog picks up the style sheet background

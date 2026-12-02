@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QFrame, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialogButtonBox, QFormLayout, QFrame, QScrollArea, QVBoxLayout, QWidget
 
 from videovietdub.core.segment_edit import (
     divided_text,
@@ -15,11 +15,12 @@ from videovietdub.core.segment_edit import (
 from videovietdub.runtime.errors import PipelineError
 from videovietdub.ui import widgets
 from videovietdub.ui.pages.base import make_textbox
+from videovietdub.ui.workspace import WorkspaceDialog
 
 TITLES = {"time": "Chỉnh mốc đoạn", "split": "Tách đoạn", "merge": "Gộp với đoạn sau"}
 
 
-class SegmentEditDialog(QDialog):
+class SegmentEditDialog(WorkspaceDialog):
     def __init__(self, project, index, operation, parent=None):
         super().__init__(parent)
         self.project, self.index, self.operation = project, index, operation

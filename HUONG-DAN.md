@@ -60,6 +60,12 @@ Thanh tiến độ hiển thị bước hiện tại và thời gian đã chạy
 
 Chế độ **Nhanh** dùng mô hình nhận diện Whisper Base nhỏ hơn. Lần đầu chuyển sang chế độ này, ứng dụng có thể cần tải mô hình riêng. [Whisper Base](https://huggingface.co/Systran/faster-whisper-base)
 
+### Chất lượng video tải về
+
+Ứng dụng tải luồng tốt nhất YouTube hoặc Bilibili cung cấp cho kết nối hiện tại, ưu tiên độ phân giải rồi FPS. Trang **Nguồn video** hiển thị độ phân giải, FPS và codec thực tế sau khi nhập. Nền tảng cung cấp các luồng đã xử lý từ bản tải lên.
+
+Khi xuất với khung gốc và SRT rời, ứng dụng sao chép luồng hình tương thích MP4 để giữ độ phân giải và FPS. Đổi tỉ lệ hoặc gắn chữ lên hình cần mã hóa lại.
+
 ## Bộ dịch TranslateGemma
 
 **TranslateGemma 4B** là bộ dịch mặc định cho dự án mới. Mô hình chạy trong Ollama ngay trên máy, không gửi văn bản lên dịch vụ đám mây. Ứng dụng dịch theo từng nhóm tối đa 10 dòng lời thoại liên tiếp để mô hình thấy ngữ cảnh của cả đoạn, rồi ghép từng dòng trở về đúng mốc thời gian của nó; mốc thời gian vì vậy không hề thay đổi. Tên người, tên sản phẩm, viết tắt và thuật ngữ kỹ thuật được giữ nguyên dạng gốc trừ khi tiếng Việt có cách gọi phổ biến.
@@ -93,6 +99,8 @@ Mỗi cửa sổ giữ một dự án. Bấm **Cửa sổ mới** trên thanh ti
 Thanh bên trái có năm bước **Nguồn video, Chép lời, Dịch, Duyệt và tạo giọng, Xuất tệp**. Bấm nút ở góc trái thanh trên để ẩn hoặc hiện menu. Mỗi bước là một trang; bấm vào bước để chuyển trang, hoặc dùng nút ◀ và ▶ ở cuối trang để đi lùi và tiến. Dưới mỗi tên bước là trạng thái: *Chưa bắt đầu*, *Đang chạy*, *Chờ bạn*, *Hoàn tất* hoặc *Cần xử lý*. Thanh dưới cùng của cửa sổ hiện công việc đang chạy, thanh tiến độ, thời gian đã chạy và nút **Hủy tác vụ**. Tiêu đề cửa sổ và dòng đầu trang cho biết dự án đang mở.
 
 Trang **Duyệt và tạo giọng** chia đôi ngang: bảng lời thoại bên trái, trình sửa bên phải; câu dài trong bảng được rút gọn bằng dấu ba chấm, nội dung đầy đủ nằm ở trình sửa. Khi thu hẹp cửa sổ, bảng chuyển lên trên và trình sửa xuống dưới; dùng thanh cuộn của trang để đến trình sửa. Nút ◀ và nút bước kế tiếp ở thanh trạng thái dưới cùng đưa bạn lùi hoặc tiến một bước. Giao diện dùng tỷ lệ hiển thị của Windows ở 100%, 125% hoặc 150%.
+
+Các công cụ như **Kiểm tra độ dài**, **Thuật ngữ**, **Hàng đợi**, **Cài đặt** và **Nhật ký** mở trong cửa sổ chính. **Quay lại** đưa bạn về màn trước. Lỗi, lưu ý và các bước cần xác nhận xuất hiện dưới thanh trên.
 
 ## Chỉnh mốc, SRT và kiểm tra đầu ra
 

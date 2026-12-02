@@ -94,3 +94,40 @@ def test_subtitle_burn_retains_phone_video_orientation(tmp_path, make_video, fak
         stream = container.streams.video[0]
         assert (stream.width, stream.height) == (180, 320)
         assert next(container.decode(stream)).rotation == 0
+
+
+@pytest.mark.parametrize(
+    ("encoder", "codec", "pixel_format"),
+    [("libvpx-vp9", "vp9", "yuv420p10le"), ("libx265", "hevc", "yuv420p10le"), ("libaom-av1", "av1", "yuv420p")],
+)
+def test_import_keeps_native_modern_video_stream(tmp_path, encoder, codec, pixel_format):
+    from videovietdub.core.source import create_project
+
+    source = tmp_path / "source.mkv"
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=320x180:r=50:duration=0.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=0.5",
+        "-c:v",
+        encoder,
+        "-threads",
+        "2",
+        "-pix_fmt",
+        pixel_format,
+        "-c:a",
+        "aac",
+        source,
+    )
+    project = create_project(str(source), True, None, workspace=tmp_path / "work")
+    assert Project.load(project.folder / "project.json").source_quality == f"320 × 180 · 50 fps · {codec.upper()}"
+    for media in (source, project.video):
+        with av.open(str(media)) as container:
+            video = container.streams.video[0]
+            assert video.codec_context.codec.canonical_name == codec
+            assert video.average_rate == 50
+            assert next(container.decode(video)).format.name == pixel_format

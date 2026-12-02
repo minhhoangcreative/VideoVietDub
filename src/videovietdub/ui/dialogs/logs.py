@@ -2,11 +2,12 @@
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QPlainTextEdit, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QPlainTextEdit, QVBoxLayout
 
 from videovietdub.runtime import PipelineError, data_dir
 from videovietdub.runtime.logging_setup import clear_log_file
 from videovietdub.ui import prompts, widgets
+from videovietdub.ui.workspace import WorkspaceDialog
 
 SOURCES = {
     "Lỗi gần nhất": None,
@@ -32,7 +33,7 @@ def log_tail(path):
         return f"Không đọc được nhật ký.\n{error}"
 
 
-class LogDialog(QDialog):
+class LogDialog(WorkspaceDialog):
     latest_error_cleared = Signal(str)
 
     def __init__(self, last_error="", parent=None, *, can_clear_error=True):

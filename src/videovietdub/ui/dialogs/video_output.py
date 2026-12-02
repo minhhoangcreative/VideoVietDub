@@ -1,16 +1,17 @@
 """Select a video format and safely frame the Vietnamese subtitles."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QSlider, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QSlider, QVBoxLayout
 
 from videovietdub.core.models import VideoOutput
 from videovietdub.core.video_format import RATIOS, geometry
 from videovietdub.ui import widgets
 from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.frame_preview import FramePreview
+from videovietdub.ui.workspace import WorkspaceDialog
 
 
-class VideoOutputDialog(QDialog):
+class VideoOutputDialog(WorkspaceDialog):
     def __init__(self, options, image, source_size, sample, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Khung hình và phụ đề gắn lên video")

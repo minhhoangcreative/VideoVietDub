@@ -5,7 +5,6 @@ import re
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QDialog,
     QHeaderView,
     QLineEdit,
     QStackedWidget,
@@ -20,6 +19,7 @@ from videovietdub.runtime import format_timestamp
 from videovietdub.ui import widgets
 from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.frame_preview import FramePreview
+from videovietdub.ui.workspace import WorkspaceDialog
 
 _STAMP = re.compile(r"(?:(\d+):)?(\d{1,2}):([0-5]\d)(?:[.,](\d{1,3}))?")
 
@@ -34,7 +34,7 @@ def parse_stamp(value):
     return 3600 * int(hours or 0) + 60 * int(minutes) + int(seconds) + float("0." + (fraction or "0"))
 
 
-class SubtitleOCRDialog(QDialog):
+class SubtitleOCRDialog(WorkspaceDialog):
     scan_requested = Signal(object, float, float)
     apply_requested = Signal(object)
     preview_requested = Signal(float)

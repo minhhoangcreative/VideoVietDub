@@ -6,7 +6,6 @@ import logging
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QFileDialog,
     QHeaderView,
     QPlainTextEdit,
@@ -22,6 +21,7 @@ from videovietdub.ui import prompts, widgets
 from videovietdub.ui.dialogs.logs import LogDialog
 from videovietdub.ui.flowlayout import FlowLayout
 from videovietdub.ui.tasks import TaskRunner
+from videovietdub.ui.workspace import WorkspaceDialog
 
 LOG = logging.getLogger(__name__)
 STATUS = {
@@ -33,7 +33,7 @@ STATUS = {
 }
 
 
-class BatchDialog(QDialog):
+class BatchDialog(WorkspaceDialog):
     def __init__(self, store, jobs, defaults, choose_translator, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Hàng đợi video")
